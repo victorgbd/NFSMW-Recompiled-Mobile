@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
@@ -377,8 +378,15 @@ final class ServidorEa {
         }
     }
 
+    /**
+     * REF es el reloj del servidor y el juego pone el suyo de red con el (leido
+     * como UTC). Tiene que ir en UTC: con la hora local (UTC-4), un anfitrion que
+     * creaba la sala antes de su primer ~png mandaba la hora de salida con el
+     * reloj UTC real del movil y a los demas la cuenta atras les salia en 14400 y
+     * pico segundos (2026-12-05).
+     */
     private void latir() {
-        byte[] m = mensaje("~png", campos("REF", LocalDateTime.now().format(FECHA), "TIME", 2));
+        byte[] m = mensaje("~png", campos("REF", ahoraUtc(), "TIME", 2));
         synchronized (this) {
             for (Sesion s : sesiones) {
                 if (s.puerto == PUERTO_SALAS) {
@@ -430,6 +438,11 @@ final class ServidorEa {
 
     // ---------------------------------------------------------------------
     // Mensajes
+
+    /** Ahora, como escribe el juego las horas ("2026.12.05-22:56:33"), en UTC (ver latir). */
+    static String ahoraUtc() {
+        return LocalDateTime.now(ZoneOffset.UTC).format(FECHA);
+    }
 
     /** Cabecera de 12 bytes (orden, subcodigo, largo) y CLAVE=valor\n... con un 0 al final. */
     static byte[] mensaje(String orden, Map<String, ?> campos, String sub) {
@@ -837,7 +850,7 @@ final class ServidorEa {
         p.f.put("MINSIZE", valor(f, "MINSIZE", "2"));
         p.f.put("MAXSIZE", valor(f, "MAXSIZE", "4"));
         p.f.put("SEED", String.valueOf(1 + AZAR.nextInt(Integer.MAX_VALUE - 1)));
-        p.f.put("WHEN", LocalDateTime.now().format(FECHA));
+        p.f.put("WHEN", ahoraUtc());
         p.jugadores.add(ses);
         partidas.put(p.f.get("NAME"), p);
         ses.partida = p;
@@ -1006,17 +1019,46 @@ final class ServidorEa {
     }
 
     private void uadm(Sesion ses, Map<String, String> f, List<byte[]> r) {
-        // El anfitrion cambia su sala (parametros, banderas).
+        // El anfitrion cambia su sala (parametros, banderas). La carrera (pista,
+        // vueltas, modo) va en PARAMS: los demas de la sala tienen que recibir el
+        // registro nuevo, o cargan la pista vieja (2026-11-22). Con solo '+ust'
+        // seguia pasando: el que se une pide la sala con usea justo tras ujoi y
+        // parece leer la carrera de ese '+uss'. Van los dos.
         Sala sala = ses.sala != null ? salas.get(ses.sala) : null;
         if (sala == null) {
             r.add(mensaje("uadm", campos()));
             return;
         }
+        Map<String, Object> antes = registroSala(sala);
+        String nombreViejo = sala.f.get("N");
         sala.f.put("N", valor(f, "NAME", sala.f.get("N")));
         sala.f.put("D", valor(f, "DESC", sala.f.get("D")));
         sala.f.put("P", valor(f, "PARAMS", sala.f.get("P")));
         sala.f.put("CF", valor(f, "CUSTFLAGS", sala.f.get("CF")));
-        r.add(mensaje("uadm", registroSala(sala)));
+        String nombre = sala.f.get("N");
+        if (!nombre.equals(nombreViejo)) {
+            // Los apuntados lo estan por nombre de sala: lo siguen.
+            for (Sesion o : sesiones) {
+                Integer ranura = o.conjuntos.remove(nombreViejo);
+                if (ranura != null) {
+                    o.conjuntos.put(nombre, ranura);
+                }
+            }
+        }
+        Map<String, Object> registro = registroSala(sala);
+        if (!registro.equals(antes)) {
+            for (Sesion o : sesiones) {
+                if (o == ses) {
+                    continue;
+                }
+                if (o.conjuntos.containsKey(nombre) || (o.sala != null && o.sala == sala.id)) {
+                    log("   +ust/+uss " + nombre + " -> " + o.nombre() + " (P=" + desescapar(sala.f.get("P")) + ")");
+                    o.escribir(mensaje("+ust", registro));
+                    o.escribir(mensaje("+uss", registro));
+                }
+            }
+        }
+        r.add(mensaje("uadm", registro));
     }
 
     /** Las claves que lee el juego (sub_82825B28, en orden): I T SF CF O S C N D P. */
