@@ -106,6 +106,16 @@ std::vector<LSFG_NFSMW::Image> LSFG_NFSMW::outputs() {
     return result;
 }
 
+std::vector<LSFG_NFSMW::DebugImage> LSFG_NFSMW::debugImages() {
+    Require();
+    std::vector<DebugImage> result;
+    if (!performance)
+        return result;
+    for (const auto& [name, image] : contextP->nfsmwDebug())
+        result.push_back({name, image.handle(), image.getExtent(), image.getFormat()});
+    return result;
+}
+
 void LSFG_NFSMW::deleteContext() {
     if (!vk.has_value())
         return;

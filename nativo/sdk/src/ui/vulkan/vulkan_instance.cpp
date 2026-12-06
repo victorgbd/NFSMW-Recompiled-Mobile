@@ -60,6 +60,12 @@ REXCVAR_DEFINE_STRING(android_turnip_debug, "", "UI/Vulkan",
                       "Android: TU_DEBUG for a Turnip driver (Mesa debug options, e.g. "
                       "noubwc,sysmem). Empty = none")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// PARCHE LOCAL - Android: any Mesa environment variable for a Turnip driver (diagnosis), e.g.
+// IR3_SHADER_DEBUG=nouboopt. Assignments separated by '~'; '+' stands for ',' as in android_turnip_debug.
+REXCVAR_DEFINE_STRING(android_turnip_env, "", "UI/Vulkan",
+                      "Android: Mesa environment variables for a Turnip driver, VAR=value separated by '~' "
+                      "('+' = ','), e.g. IR3_SHADER_DEBUG=nouboopt+nopreamble. Empty = none")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 #endif
 
 // PARCHE LOCAL - iOS: MoltenVK's settings, passed with VK_EXT_layer_settings when the instance is created
@@ -176,6 +182,25 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
       if (!tu_debug.empty()) {
         setenv("TU_DEBUG", tu_debug.c_str(), 1);
         REXLOG_INFO("Vulkan: TU_DEBUG={}", tu_debug);
+      }
+      std::string tu_env = REXCVAR_GET(android_turnip_env);
+      for (char& c : tu_env) {
+        if (c == '+') {
+          c = ',';
+        }
+      }
+      for (size_t inicio = 0; inicio < tu_env.size();) {
+        size_t fin = tu_env.find('~', inicio);
+        if (fin == std::string::npos) {
+          fin = tu_env.size();
+        }
+        const std::string asignacion = tu_env.substr(inicio, fin - inicio);
+        const size_t igual = asignacion.find('=');
+        if (igual != std::string::npos && igual > 0) {
+          setenv(asignacion.substr(0, igual).c_str(), asignacion.substr(igual + 1).c_str(), 1);
+          REXLOG_INFO("Vulkan: {}", asignacion);
+        }
+        inicio = fin + 1;
       }
       void* handle = adrenotools_open_libvulkan(
           RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, tmp.empty() ? nullptr : tmp.c_str(),

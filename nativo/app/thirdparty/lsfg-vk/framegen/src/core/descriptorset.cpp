@@ -12,10 +12,12 @@
 #include "core/buffer.hpp"
 #include "common/exception.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <cstdint>
 
 using namespace LSFG::Core;
+
 
 DescriptorSet::DescriptorSet(const Core::Device& device,
         const DescriptorPool& pool, const ShaderModule& shaderModule) {
@@ -50,6 +52,10 @@ void DescriptorSet::bind(const CommandBuffer& commandBuffer, const Pipeline& pip
     vkCmdBindDescriptorSets(commandBuffer.handle(),
         VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.getLayout(),
         0, 1, &descriptorSetHandle, 0, nullptr);
+    // NFSMW: the constant buffer's data as push constants (see dxbc_compiler.cpp, emitDclConstantBufferVar).
+    if (this->nfsmwPush && !this->nfsmwPush->empty())
+        vkCmdPushConstants(commandBuffer.handle(), pipeline.getLayout(), VK_SHADER_STAGE_COMPUTE_BIT, 0,
+            static_cast<uint32_t>(std::min<size_t>(this->nfsmwPush->size(), 128)), this->nfsmwPush->data());
 }
 
 // updater class
@@ -86,6 +92,8 @@ DescriptorSetUpdateBuilder& DescriptorSetUpdateBuilder::add(VkDescriptorType typ
 }
 
 DescriptorSetUpdateBuilder& DescriptorSetUpdateBuilder::add(VkDescriptorType type, const Buffer& buffer) {
+    if (type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+        this->descriptorSet->nfsmwPush = buffer.nfsmwData();
     this->entries.push_back({
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
         .dstSet = this->descriptorSet->handle(),

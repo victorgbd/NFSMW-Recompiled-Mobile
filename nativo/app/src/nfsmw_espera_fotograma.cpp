@@ -459,6 +459,14 @@ REX_HOOK_RAW(sub_823C8378) {
   ctx.r3.u64 = entrada;  // lo que deja la original: el resultado de su memmove
 }
 
+// The views of each frame (every eView::Update), right before sub_82445660 fills its list: nfsmw_gsr2 takes
+// view 1's camera and adds the jitter in there.
+REX_EXTERN(__imp__sub_82441100);
+REX_HOOK_RAW(sub_82441100) {
+  nfsmw::gsr2::EmpezarLlenado();
+  __imp__sub_82441100(ctx, base);
+}
+
 // Right after the flag is set to 1 (sub_82442058).
 // Also how long the preparer takes to fill the list (the whole call) and the time spent outside it between two
 // fills (its simulation plus its handoff wait), for the "[tiron] juego" line. Once per frame.
@@ -470,9 +478,8 @@ REX_HOOK_RAW(sub_82445660) {
   if (fin_anterior_ns != 0) {
     nfsmw::esperas::Sumar(nfsmw::esperas::kPreparadorFuera, uint64_t(inicio_ns - fin_anterior_ns));
   }
-  nfsmw::gsr2::EmpezarLlenado();  // nfsmw_gsr2: one camera and one jitter phase per filled frame
+  nfsmw::gsr2::TerminarLlenado();  // nfsmw_gsr2: the frame's camera, queued before any command of its list
   __imp__sub_82445660(ctx, base);
-  nfsmw::gsr2::TerminarLlenado();
   fin_anterior_ns = AhoraNs();
   nfsmw::esperas::Sumar(nfsmw::esperas::kPreparadorLista, uint64_t(fin_anterior_ns - inicio_ns));
 }

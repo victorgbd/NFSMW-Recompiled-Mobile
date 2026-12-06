@@ -27,7 +27,7 @@ Image::Image(const Core::Device& device, VkExtent2D extent, VkFormat format,
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
-        .usage = usage,
+        .usage = usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,  // NFSMW: nfsmw_lsfg_medir / _etapas
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE
     };
     VkImage imageHandle{};
@@ -127,9 +127,12 @@ Image::Image(const Core::Device& device, VkExtent2D extent, VkFormat format,
         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
         .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT_KHR
     };
+    // NFSMW: external only when there is a handle to import. With fd == -1 (our own images, nothing shared) the
+    // memory below is ordinary, and binding it to an image created as external is invalid: Turnip let it pass,
+    // Qualcomm's driver fails vkBindImageMemory with VK_ERROR_INVALID_EXTERNAL_HANDLE and LSFG never started.
     const VkImageCreateInfo desc{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .pNext = &externalInfo,
+        .pNext = fd == -1 ? nullptr : &externalInfo,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = format,
         .extent = {
@@ -140,7 +143,7 @@ Image::Image(const Core::Device& device, VkExtent2D extent, VkFormat format,
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
-        .usage = usage,
+        .usage = usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,  // NFSMW: nfsmw_lsfg_medir / _etapas
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE
     };
     VkImage imageHandle{};

@@ -7,7 +7,8 @@
 //     the history is not used (alpha 1) and the samples are taken without jitter, because the HUD is not jittered.
 //   - texelFetch coordinates clamped to the image.
 //   - Texture coordinate from gl_FragCoord, with the presenter's vertex shader.
-//   - Alpha 1 in the output.
+//   - Alpha 1 in the output, clamped to [0, 1]; NaN in the history or the output replaced.
+//   - Ill-conditioned Lanczos sums (positive and negative weights cancelling) fall back to the box centre.
 //
 // The header (nfsmw_sgsr2_escalar_ps.h) is generated like nfsmw_sgsr2_convertir.frag's.
 //
@@ -105,9 +106,11 @@ void main()
     float depthfactor = mda.z;
 
     vec3 HistoryColor = textureLod(PrevOutput, PrevUV, 0.0).xyz;
+    bool historia_mala = any(isnan(HistoryColor)) || any(isinf(HistoryColor));
 
     /////upsample and compute box
-    vec4 Upsampledcw = vec4(0.0);
+    highp vec4 Upsampledcw = vec4(0.0);
+    highp float pesos_abs = 0.0;  // sum of |weight|: how well-conditioned the Lanczos sum is
     float biasmax = Biasmax_viewportXScale ;
     float biasmin = max(1.0f, 0.3 + 0.3 * biasmax);
     float biasfactor = 0.25f * depthfactor;
@@ -134,6 +137,7 @@ void main()
         float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
         float weight = FastLanczos(base);
         Upsampledcw += vec4(samplecolor * weight, weight);
+        pesos_abs += abs(weight);
         float boxweight = exp(baseoffset_dot * curvebias);
         rectboxmin = samplecolor;
         rectboxmax = samplecolor;
@@ -151,6 +155,7 @@ void main()
         float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
         float weight = FastLanczos(base);
         Upsampledcw += vec4(samplecolor * weight, weight);
+        pesos_abs += abs(weight);
         float boxweight = exp(baseoffset_dot * curvebias);
         rectboxmin = min(rectboxmin, samplecolor);
         rectboxmax = max(rectboxmax, samplecolor);
@@ -168,6 +173,7 @@ void main()
         float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
         float weight = FastLanczos(base);
         Upsampledcw += vec4(samplecolor * weight, weight);
+        pesos_abs += abs(weight);
         float boxweight = exp(baseoffset_dot * curvebias);
         rectboxmin = min(rectboxmin, samplecolor);
         rectboxmax = max(rectboxmax, samplecolor);
@@ -185,6 +191,7 @@ void main()
         float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
         float weight = FastLanczos(base);
         Upsampledcw += vec4(samplecolor * weight, weight);
+        pesos_abs += abs(weight);
         float boxweight = exp(baseoffset_dot * curvebias);
         rectboxmin = min(rectboxmin, samplecolor);
         rectboxmax = max(rectboxmax, samplecolor);
@@ -202,6 +209,7 @@ void main()
         float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
         float weight = FastLanczos(base);
         Upsampledcw += vec4(samplecolor * weight, weight);
+        pesos_abs += abs(weight);
         float boxweight = exp(baseoffset_dot * curvebias);
         rectboxmin = min(rectboxmin, samplecolor);
         rectboxmax = max(rectboxmax, samplecolor);
@@ -222,6 +230,7 @@ void main()
             float base = clamp(baseoffset_dot * kernelbias2, 0.0, 1.0);
             float weight = FastLanczos(base);
             Upsampledcw += vec4(samplecolor * weight, weight);
+            pesos_abs += abs(weight);
             float boxweight = exp(baseoffset_dot * curvebias);
             rectboxmin = min(rectboxmin, samplecolor);
             rectboxmax = max(rectboxmax, samplecolor);
@@ -238,6 +247,7 @@ void main()
             float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
             float weight = FastLanczos(base);
             Upsampledcw += vec4(samplecolor * weight, weight);
+            pesos_abs += abs(weight);
             float boxweight = exp(baseoffset_dot * curvebias);
             rectboxmin = min(rectboxmin, samplecolor);
             rectboxmax = max(rectboxmax, samplecolor);
@@ -254,6 +264,7 @@ void main()
             float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
             float weight = FastLanczos(base);
             Upsampledcw += vec4(samplecolor * weight, weight);
+            pesos_abs += abs(weight);
             float boxweight = exp(baseoffset_dot * curvebias);
             rectboxmin = min(rectboxmin, samplecolor);
             rectboxmax = max(rectboxmax, samplecolor);
@@ -271,6 +282,7 @@ void main()
             float base = clamp(baseoffset_dot * kernelbias2, 0.0f, 1.0f);
             float weight = FastLanczos(base);
             Upsampledcw += vec4(samplecolor * weight, weight);
+            pesos_abs += abs(weight);
             float boxweight = exp(baseoffset_dot * curvebias);
             rectboxmin = min(rectboxmin, samplecolor);
             rectboxmax = max(rectboxmax, samplecolor);
@@ -286,7 +298,14 @@ void main()
     rectboxvar *= rectboxweight;
     rectboxvar = sqrt(abs(rectboxvar - rectboxcenter * rectboxcenter));
 
-    Upsampledcw.xyz =  clamp(Upsampledcw.xyz / Upsampledcw.w, rectboxmin-vec3(0.075), rectboxmax+vec3(0.075));
+    // The Lanczos weights have negative lobes: when the positive and negative ones nearly cancel (no sample close
+    // to the output pixel, frequent from 1.5x up), the division blows each channel up to opposite ends of the box
+    // and the pixel comes out as a saturated green/blue/magenta dot wherever the history is not used (motion,
+    // disocclusion, the mirror, the HUD). There the Gaussian-weighted box centre (always positive weights) is used.
+    highp float condicion = abs(Upsampledcw.w) / max(pesos_abs, 1.0e-6);
+    highp vec3 lanczos = condicion > 0.2 ? Upsampledcw.xyz / Upsampledcw.w : rectboxcenter;
+    vec3 espacial = mix(rectboxcenter, lanczos, smoothstep(0.2, 0.6, condicion));
+    Upsampledcw.xyz =  clamp(espacial, rectboxmin-vec3(0.075), rectboxmax+vec3(0.075));
     Upsampledcw.w = Upsampledcw.w * (1.0f / 3.0f) ;
 
     float baseupdate = 1.0f - depthfactor;
@@ -303,6 +322,9 @@ void main()
     rectboxmax = min(rectboxmax, boxmax);
     rectboxmin = max(rectboxmin, boxmin);
 
+    if (historia_mala) {
+        HistoryColor = Upsampledcw.xyz;  // the history is fp16: a NaN there would never go away (NaN * 0 is NaN)
+    }
     vec3 clampedcolor = clamp(HistoryColor, rectboxmin, rectboxmax);
     float startLerpValue = params.minLerpContribution;
     if ((abs(mda.x) + abs(mda.y)) > 0.000001) startLerpValue = 0.0;
@@ -316,7 +338,10 @@ void main()
     float alphasum = max(EPSILON, basealpha + Upsampledcw.w);
     float alpha = clamp(Upsampledcw.w / alphasum + params.reset + hud, 0.0, 1.0);
 
-    Upsampledcw.xyz = mix(HistoryColor, Upsampledcw.xyz, alpha);
+    vec3 color = alpha >= 1.0 ? Upsampledcw.xyz : mix(HistoryColor, Upsampledcw.xyz, alpha);
+    if (any(isnan(color)) || any(isinf(color))) {
+        color = rectboxcenter;
+    }
 
-    Output = vec4(Upsampledcw.xyz, 1.0);
+    Output = vec4(clamp(color, vec3(0.0), vec3(1.0)), 1.0);  // the input is the final (UNORM) frame
 }

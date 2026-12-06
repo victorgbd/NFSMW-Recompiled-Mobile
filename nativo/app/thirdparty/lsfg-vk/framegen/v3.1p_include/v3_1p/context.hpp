@@ -58,6 +58,8 @@ namespace LSFG_3_1P {
         std::vector<Core::Image>& outputs() { return this->generate.getOutImages(); }
         /// NFSMW: waits for every submitted generation (instead of vkDeviceWaitIdle on a shared device).
         void waitIdle(Vulkan& vk);
+        /// NFSMW: every intermediate image, in order (nfsmw_lsfg_etapas).
+        Core::NfsmwDebugList nfsmwDebug() const;
 
         // Trivially copyable, moveable and destructible
         Context(const Context&) = default;

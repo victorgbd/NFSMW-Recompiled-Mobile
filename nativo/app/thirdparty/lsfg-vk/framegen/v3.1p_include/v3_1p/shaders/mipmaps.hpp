@@ -10,6 +10,7 @@
 #include "common/utils.hpp"
 
 #include <array>
+#include <string>
 #include <cstdint>
 
 namespace LSFG_3_1P::Shaders {
@@ -47,6 +48,14 @@ namespace LSFG_3_1P::Shaders {
         Mipmaps(Mipmaps&&) noexcept = default;
         Mipmaps& operator=(Mipmaps&&) noexcept = default;
         ~Mipmaps() = default;
+        /// NFSMW: its images, for nfsmw_lsfg_etapas.
+        void nfsmwDebug(Core::NfsmwDebugList& out, const std::string& p) const {
+            const auto add = [&](const std::string& n, const Core::Image& i) {
+                if (i.nfsmwValid()) out.emplace_back(p + n, i);
+            };
+            (void)add;
+            for (size_t i = 0; i < 7; i++) add("o" + std::to_string(i), outImgs.at(i));
+        }
     private:
         Core::ShaderModule shaderModule;
         Core::Pipeline pipeline;

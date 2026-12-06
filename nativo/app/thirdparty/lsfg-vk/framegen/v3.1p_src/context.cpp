@@ -6,6 +6,7 @@
 #include "common/exception.hpp"
 
 #include <vector>
+#include <string>
 #include <cstddef>
 #include <algorithm>
 #include <optional>
@@ -20,7 +21,8 @@ Context::Context(Vulkan& vk,
     // import input images
     // NFSMW: also color attachment and transfer destination, so the renderer draws the frame into them.
     const VkImageUsageFlags inputUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT;  // NFSMW: and read back by nfsmw_lsfg_medir
     this->inImg_0 = Core::Image(vk.device, extent, format, inputUsage, VK_IMAGE_ASPECT_COLOR_BIT, in0);
     this->inImg_1 = Core::Image(vk.device, extent, format, inputUsage, VK_IMAGE_ASPECT_COLOR_BIT, in1);
 
@@ -58,6 +60,19 @@ Context::Context(Vulkan& vk,
         this->delta.at(2).getOutImage1(),
         this->delta.at(2).getOutImage2(),
         outN, format);
+}
+
+Core::NfsmwDebugList Context::nfsmwDebug() const {  // NFSMW
+    Core::NfsmwDebugList out;
+    out.emplace_back("in0", this->inImg_0);
+    out.emplace_back("in1", this->inImg_1);
+    this->mipmaps.nfsmwDebug(out, "mip_");
+    for (size_t i = 0; i < 7; i++) this->alpha.at(i).nfsmwDebug(out, "alpha" + std::to_string(i) + "_");
+    this->beta.nfsmwDebug(out, "beta_");
+    for (size_t i = 0; i < 7; i++) this->gamma.at(i).nfsmwDebug(out, "gamma" + std::to_string(i) + "_");
+    for (size_t i = 0; i < 3; i++) this->delta.at(i).nfsmwDebug(out, "delta" + std::to_string(i) + "_");
+    this->generate.nfsmwDebug(out, "gen_");
+    return out;
 }
 
 void Context::waitIdle(Vulkan& vk) {  // NFSMW

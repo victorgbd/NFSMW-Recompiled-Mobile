@@ -5,6 +5,9 @@
 #include <vulkan/vulkan_core.h>
 
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace LSFG::Core {
 
@@ -61,6 +64,9 @@ namespace LSFG::Core {
         /// Get the aspect flags of the image.
         [[nodiscard]] VkImageAspectFlags getAspectFlags() const { return this->aspectFlags; }
 
+        /// NFSMW: false for a default-constructed image (nfsmw_lsfg_etapas).
+        [[nodiscard]] bool nfsmwValid() const { return static_cast<bool>(this->image); }
+
         /// Set the layout of the image.
         void setLayout(VkImageLayout layout) { *this->layout = layout; }
         /// Get the current layout of the image.
@@ -84,4 +90,6 @@ namespace LSFG::Core {
         VkImageAspectFlags aspectFlags{};
     };
 
+    /// NFSMW: named images for nfsmw_lsfg_etapas.
+    using NfsmwDebugList = std::vector<std::pair<std::string, Image>>;
 }

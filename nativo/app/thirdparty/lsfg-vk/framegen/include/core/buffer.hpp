@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 namespace LSFG::Core {
 
@@ -52,6 +53,8 @@ namespace LSFG::Core {
         [[nodiscard]] auto handle() const { return *this->buffer; }
         /// Get the size of the buffer.
         [[nodiscard]] size_t getSize() const { return this->size; }
+        /// NFSMW: the data it was created with (pushed as push constants, core/descriptorset.cpp).
+        [[nodiscard]] const std::shared_ptr<std::vector<uint8_t>>& nfsmwData() const { return this->data; }
 
         /// Trivially copyable, moveable and destructible
         Buffer(const Buffer&) noexcept = default;
@@ -64,6 +67,7 @@ namespace LSFG::Core {
 
         std::shared_ptr<VkBuffer> buffer;
         std::shared_ptr<VkDeviceMemory> memory;
+        std::shared_ptr<std::vector<uint8_t>> data;
 
         size_t size{};
     };

@@ -481,6 +481,41 @@ extern "C" JNIEXPORT jfloat JNICALL
 Java_io_github_nfsmwrecomp_GameActivity_nativeMsPorFotograma(JNIEnv*, jclass) {
   return g_fps > 0.0f ? 1000.0f / g_fps : -1.0f;
 }
+
+namespace nfsmw::lsfg {
+uint32_t MultiplicadorActivo();  // nfsmw_lsfg.cpp
+}
+namespace nfsmw::gsr2 {
+bool Escalando();  // nfsmw_gsr2.cpp
+}
+REXCVAR_DECLARE(std::string, present_effect);  // el presentador del SDK
+
+// Generacion de fotogramas para el rotulo: fotogramas mostrados por cada uno del
+// juego mientras se estan generando (2 = x2), 0 si no se genero en el ultimo segundo.
+extern "C" JNIEXPORT jint JNICALL
+Java_io_github_nfsmwrecomp_GameActivity_nativeGeneracionFotogramas(JNIEnv*, jclass) {
+  return static_cast<jint>(nfsmw::lsfg::MultiplicadorActivo());
+}
+
+// El escalador para el rotulo: SGSR2 mientras GSR 2 escala; si no, el efecto del
+// presentador (FSR, SGSR1, CAS); "" con el bilineal.
+extern "C" JNIEXPORT jstring JNICALL
+Java_io_github_nfsmwrecomp_GameActivity_nativeEscalador(JNIEnv* env, jclass) {
+  const char* nombre = "";
+  if (nfsmw::gsr2::Escalando()) {
+    nombre = "SGSR2";
+  } else {
+    const std::string& efecto = REXCVAR_GET(present_effect);
+    if (efecto == "fsr") {
+      nombre = "FSR";
+    } else if (efecto == "gsr") {
+      nombre = "SGSR1";
+    } else if (efecto == "cas") {
+      nombre = "CAS";
+    }
+  }
+  return env->NewStringUTF(nombre);
+}
 #endif  // __ANDROID__: JNI de la pausa, seccion 6 y fps
 
 // Los botones con el indice de SDL_GamepadButton (TouchControllerView), los sticks y los

@@ -841,6 +841,15 @@ namespace dxvk {
     DxbcConstantBuffer buf;
     buf.varId  = varId;
     buf.size   = numConstants;
+
+    // NFSMW: the shader reads the constants from push constants (framegen pushes the constant buffer's data
+    // when it binds the descriptor set, core/descriptorset.cpp). Through the uniform buffer, Turnip on
+    // Adreno 830 (Mesa, all builds tried) read zeros although the buffer held the data, and LSFG generated
+    // garbage. The buffer variable stays declared, unused, so that the other bindings keep their numbers.
+    buf.varId = m_module.newVar(
+      m_module.defPointerType(structType, spv::StorageClassPushConstant),
+      spv::StorageClassPushConstant);
+    m_module.setDebugName(buf.varId, str::format(name, "_push").c_str());
     m_constantBuffers.at(regIdx) = buf;
     
     // Store descriptor info for the shader interface
@@ -5399,7 +5408,7 @@ namespace dxvk {
       ptrInfo.type.ctype   = DxbcScalarType::Float32;
       ptrInfo.type.ccount  = m_icbComponents;
       ptrInfo.type.alength = 0;
-      ptrInfo.sclass = spv::StorageClassUniform;
+      ptrInfo.sclass = spv::StorageClassPushConstant;  // NFSMW: see emitDclConstantBufferVar
 
       DxbcRegisterPointer result;
       result.type.ctype  = ptrInfo.type.ctype;
@@ -5935,7 +5944,7 @@ namespace dxvk {
     info.type.ctype   = DxbcScalarType::Float32;
     info.type.ccount  = 4;
     info.type.alength = 0;
-    info.sclass = spv::StorageClassUniform;
+    info.sclass = spv::StorageClassPushConstant;  // NFSMW: see emitDclConstantBufferVar
     
     uint32_t regId = reg.idx[0].offset;
     DxbcRegisterValue constId = emitIndexLoad(reg.idx[1]);
@@ -5967,7 +5976,7 @@ namespace dxvk {
       uint32_t componentPtr = m_module.opAccessChain(
         m_module.defPointerType(
           getScalarTypeId(DxbcScalarType::Float32),
-          spv::StorageClassUniform),
+          info.sclass),
         ptr.id, 1, &componentId);
       
       ccomps[sindex] = m_module.opLoad(

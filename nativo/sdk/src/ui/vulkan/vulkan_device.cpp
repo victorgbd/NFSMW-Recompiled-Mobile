@@ -203,6 +203,12 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     // #162. NFSMW native renderer on Vulkan 1.1 drivers: the texture heaps (runtime arrays, partially bound,
     // updated after bind). Core in 1.2; its dependency VK_KHR_maintenance3 is core in 1.1.
     XE_UI_VULKAN_LOCAL_PROMOTED_EXTENSION(EXT_descriptor_indexing, 1, 2)
+    // PARCHE LOCAL (NFSMW Recompiled): Lossless Scaling frame generation binds null descriptors. Without GPU
+    // emulation (the native renderer on Android) the request below, under with_gpu_emulation, never ran, so
+    // nullDescriptor stayed false and LSFG turned itself off even on drivers that have it. Only nullDescriptor is
+    // enabled (further down), not robustBufferAccess2 / robustImageAccess2. requested_extensions is a map: asking
+    // twice is harmless.
+    XE_UI_VULKAN_STRUCT_EXTENSION(EXT_robustness2)
   }
   if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0)) {
     // #414.

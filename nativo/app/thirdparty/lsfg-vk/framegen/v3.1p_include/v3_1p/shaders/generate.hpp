@@ -12,6 +12,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include <array>
+#include <string>
 #include <vector>
 #include <cstdint>
 
@@ -54,6 +55,14 @@ namespace LSFG_3_1P::Shaders {
         Generate(Generate&&) noexcept = default;
         Generate& operator=(Generate&&) noexcept = default;
         ~Generate() = default;
+        /// NFSMW: its images, for nfsmw_lsfg_etapas.
+        void nfsmwDebug(Core::NfsmwDebugList& out, const std::string& p) const {
+            const auto add = [&](const std::string& n, const Core::Image& i) {
+                if (i.nfsmwValid()) out.emplace_back(p + n, i);
+            };
+            (void)add;
+            for (size_t i = 0; i < outImgs.size(); i++) add("o" + std::to_string(i), outImgs.at(i));
+        }
     private:
         Core::ShaderModule shaderModule;
         Core::Pipeline pipeline;

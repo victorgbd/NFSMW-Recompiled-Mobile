@@ -14,10 +14,14 @@ using namespace LSFG::Core;
 Pipeline::Pipeline(const Core::Device& device, const ShaderModule& shader) {
     // create pipeline layout
     VkDescriptorSetLayout shaderLayout = shader.getLayout();
+    // NFSMW: the constant buffer as push constants (core/descriptorset.cpp).
+    const VkPushConstantRange pushRange{ VK_SHADER_STAGE_COMPUTE_BIT, 0, 128 };
     const VkPipelineLayoutCreateInfo layoutDesc{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = 1,
         .pSetLayouts = &shaderLayout,
+        .pushConstantRangeCount = 1,
+        .pPushConstantRanges = &pushRange,
     };
     VkPipelineLayout layoutHandle{};
     auto res = vkCreatePipelineLayout(device.handle(), &layoutDesc, nullptr, &layoutHandle);

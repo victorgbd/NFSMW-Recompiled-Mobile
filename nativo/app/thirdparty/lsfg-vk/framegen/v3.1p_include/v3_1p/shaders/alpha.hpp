@@ -9,6 +9,7 @@
 #include "common/utils.hpp"
 
 #include <array>
+#include <string>
 #include <cstdint>
 
 namespace LSFG_3_1P::Shaders {
@@ -45,6 +46,17 @@ namespace LSFG_3_1P::Shaders {
         Alpha(Alpha&&) noexcept = default;
         Alpha& operator=(Alpha&&) noexcept = default;
         ~Alpha() = default;
+        /// NFSMW: its images, for nfsmw_lsfg_etapas.
+        void nfsmwDebug(Core::NfsmwDebugList& out, const std::string& p) const {
+            const auto add = [&](const std::string& n, const Core::Image& i) {
+                if (i.nfsmwValid()) out.emplace_back(p + n, i);
+            };
+            (void)add;
+            add("t1", tempImg1); add("t2", tempImg2);
+            for (size_t i = 0; i < 2; i++) add("t3_" + std::to_string(i), tempImgs3.at(i));
+            for (size_t i = 0; i < 3; i++) for (size_t j = 0; j < 2; j++)
+                add("o" + std::to_string(i) + std::to_string(j), outImgs.at(i).at(j));
+        }
     private:
         std::array<Core::ShaderModule, 4> shaderModules;
         std::array<Core::Pipeline, 4> pipelines;

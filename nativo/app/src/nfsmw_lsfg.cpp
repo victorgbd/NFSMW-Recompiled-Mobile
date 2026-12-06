@@ -50,6 +50,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <mutex>
 #include <string>
@@ -74,9 +76,36 @@ REXCVAR_DEFINE_DOUBLE(nfsmw_lsfg_flujo, 0.5, "NFSMW",
 REXCVAR_DEFINE_BOOL(nfsmw_lsfg_rendimiento, true, "NFSMW",
                     "Generacion de fotogramas: el modo de rendimiento de LSFG 3.1 (mas ligero, algo peor)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(nfsmw_lsfg_medir, 0, "NFSMW",
+                     "Generacion de fotogramas, diagnostico: cada cuantos fotogramas del juego se leen de la GPU el "
+                     "real anterior, el actual y el inventado y se anota en el log cuanto se parecen (0 = nunca)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(nfsmw_lsfg_volcado, "", "NFSMW",
+                      "Generacion de fotogramas, diagnostico: carpeta donde nfsmw_lsfg_medir deja las tres imagenes "
+                      "de las primeras medidas (RGBA crudo, ancho x alto del log)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(nfsmw_lsfg_etapas, 0, "NFSMW",
+                     "Generacion de fotogramas, diagnostico: en esa medida de nfsmw_lsfg_medir se vuelcan tambien todas "
+                     "las imagenes intermedias de LSFG a nfsmw_lsfg_volcado (solo en modo rendimiento; 0 = no)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(nfsmw_lsfg_mostrar, "todo", "NFSMW",
+                      "Generacion de fotogramas, diagnostico: que se presenta (todo, reales: solo los del juego por el "
+                      "mismo camino, inventados: solo los generados)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace nfsmw::lsfg {
 namespace {
+
+// For the app's fps label (nfsmw_lsfg_multiplicador_activo): when frames were last generated, and how many shown
+// per game frame then.
+std::atomic<int64_t> g_ultima_generacion_ms{0};
+std::atomic<uint32_t> g_multiplicador_mostrado{0};
+
+int64_t RelojMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 namespace shaders {
 #include "vulkan_spirv/guest_output_bilinear_ps.h"
@@ -137,6 +166,12 @@ class LsfgVulkanImpl final : public LsfgVulkan {
     }
     EsperarComandos(conversion_);
     EsperarComandos(mostrar_);
+    if (medida_.pendiente) {
+      dfn_.vkWaitForFences(device_, 1, &medida_.valla, VK_TRUE, UINT64_MAX);
+    }
+    DestruirMedida();
+    if (medida_.valla != VK_NULL_HANDLE) dfn_.vkDestroyFence(device_, medida_.valla, nullptr);
+    if (medida_.pool != VK_NULL_HANDLE) dfn_.vkDestroyCommandPool(device_, medida_.pool, nullptr);
     try {
       LSFG_NFSMW::finalize();
     } catch (const std::exception& e) {
@@ -202,7 +237,16 @@ class LsfgVulkanImpl final : public LsfgVulkan {
     const float flujo = float(REXCVAR_GET(nfsmw_lsfg_flujo));
     try {
       LSFG_NFSMW::initialize(d, rendimiento, flujo, generadas_, [](const std::string& nombre) {
-        return Extract::translateShader(Extract::getShader(nombre));
+        auto spirv = Extract::translateShader(Extract::getShader(nombre));
+        // nfsmw_lsfg_volcado: the translated SPIR-V too, to disassemble it (spirv-dis) on the PC.
+        static const std::string carpeta = REXCVAR_GET(nfsmw_lsfg_volcado);
+        if (!carpeta.empty()) {
+          if (FILE* f = std::fopen((carpeta + "/spv_" + nombre + ".spv").c_str(), "wb")) {
+            std::fwrite(spirv.data(), 1, spirv.size(), f);
+            std::fclose(f);
+          }
+        }
+        return spirv;
       });
     } catch (const std::exception& e) {
       REXLOG_WARN("[lsfg] no se pudo iniciar framegen: {}", e.what());
@@ -242,7 +286,7 @@ class LsfgVulkanImpl final : public LsfgVulkan {
     if (pipeline_conversion_ == VK_NULL_HANDLE) {
       return false;
     }
-    const uint32_t conjuntos = kComandosConversion + kComandosMostrar;
+    const uint32_t conjuntos = kComandosConversion + kComandosMostrar + 1;  // + nfsmw_lsfg_medir
     VkDescriptorPoolSize tamanos[3] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, conjuntos},
                                        {VK_DESCRIPTOR_TYPE_SAMPLER, conjuntos},
                                        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, conjuntos}};
@@ -254,7 +298,8 @@ class LsfgVulkanImpl final : public LsfgVulkan {
     if (dfn_.vkCreateDescriptorPool(device_, &info_pool, nullptr, &pool_descriptores_) != VK_SUCCESS) {
       return false;
     }
-    if (!CrearComandos(conversion_.data(), kComandosConversion) || !CrearComandos(mostrar_.data(), kComandosMostrar)) {
+    if (!CrearComandos(conversion_.data(), kComandosConversion) || !CrearComandos(mostrar_.data(), kComandosMostrar) ||
+        !CrearComandos(&medida_, 1)) {
       return false;
     }
     hilo_ = std::thread([this] { Mostrador(); });
@@ -311,8 +356,14 @@ class LsfgVulkanImpl final : public LsfgVulkan {
       try {
         LSFG_NFSMW::present();
         if (!primero_) {  // the first one has no previous frame to start from
-          for (const auto& salida : LSFG_NFSMW::outputs()) {
+          const auto salidas = LSFG_NFSMW::outputs();
+          for (const auto& salida : salidas) {
             generadas.push_back(salida.view);
+          }
+          static const int32_t cada = REXCVAR_GET(nfsmw_lsfg_medir);
+          if (cada > 0 && !salidas.empty() && (fotogramas_ + 1) % uint64_t(cada) == 0) {
+            const uint32_t actual = vista_real == entradas_[0].view ? 0 : 1;
+            Medir(actual, salidas[0].image);
           }
         }
       } catch (const std::exception& e) {
@@ -320,6 +371,10 @@ class LsfgVulkanImpl final : public LsfgVulkan {
         fallido_ = true;
       }
       primero_ = false;
+    }
+    if (!generadas.empty()) {
+      g_multiplicador_mostrado.store(uint32_t(generadas.size() + 1), std::memory_order_relaxed);
+      g_ultima_generacion_ms.store(RelojMs(), std::memory_order_relaxed);
     }
     if (vista_real == VK_NULL_HANDLE) {
       return;  // nothing to show; the renderer presents the next frame as always (PrepararCuadro says false)
@@ -354,6 +409,188 @@ class LsfgVulkanImpl final : public LsfgVulkan {
     VkDeviceMemory memoria = VK_NULL_HANDLE;
     VkImageView vista = VK_NULL_HANDLE;
   };
+
+  // ---- nfsmw_lsfg_medir ----
+
+  void DestruirMedida() {
+    if (medida_ptr_ != nullptr) dfn_.vkUnmapMemory(device_, medida_mem_);
+    if (medida_buf_ != VK_NULL_HANDLE) dfn_.vkDestroyBuffer(device_, medida_buf_, nullptr);
+    if (medida_mem_ != VK_NULL_HANDLE) dfn_.vkFreeMemory(device_, medida_mem_, nullptr);
+    medida_ptr_ = nullptr;
+    medida_buf_ = VK_NULL_HANDLE;
+    medida_mem_ = VK_NULL_HANDLE;
+    medida_cap_ = 0;
+  }
+
+  // Reads back the previous real frame, the current one and the generated one (between them), and logs how much
+  // they differ. A correct generated frame is close to their average; on a still scene, close to both.
+  void Medir(uint32_t actual, VkImage generada) {
+    const VkDeviceSize plano = VkDeviceSize(ancho_) * alto_ * 4;
+    if (medida_cap_ < plano * 3) {
+      DestruirMedida();
+      VkDeviceSize tam = 0;
+      if (!rex::ui::vulkan::util::CreateDedicatedAllocationBuffer(
+              dispositivo_, plano * 3, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+              rex::ui::vulkan::util::MemoryPurpose::kReadback, medida_buf_, medida_mem_, nullptr, &tam) ||
+          dfn_.vkMapMemory(device_, medida_mem_, 0, VK_WHOLE_SIZE, 0, &medida_ptr_) != VK_SUCCESS) {
+        REXLOG_WARN("[lsfg] medida: no se pudo crear el bufer de lectura");
+        DestruirMedida();
+        return;
+      }
+      medida_cap_ = plano * 3;
+    }
+    if (!Empezar(medida_)) {
+      return;
+    }
+    Barrera(medida_.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_READ_BIT);
+    const VkImage imagenes[3] = {entradas_[1 - actual].image, entradas_[actual].image, generada};
+    for (uint32_t k = 0; k < 3; ++k) {
+      VkBufferImageCopy region{};
+      region.bufferOffset = plano * k;
+      region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.imageExtent = {ancho_, alto_, 1};
+      dfn_.vkCmdCopyImageToBuffer(medida_.cmd, imagenes[k], VK_IMAGE_LAYOUT_GENERAL, medida_buf_, 1, &region);
+    }
+    Barrera(medida_.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+            VK_ACCESS_HOST_READ_BIT);
+    if (!Enviar(medida_)) {
+      return;
+    }
+    dfn_.vkWaitForFences(device_, 1, &medida_.valla, VK_TRUE, UINT64_MAX);
+    dfn_.vkResetFences(device_, 1, &medida_.valla);
+    medida_.pendiente = false;
+    VkMappedMemoryRange rango{};
+    rango.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+    rango.memory = medida_mem_;
+    rango.size = VK_WHOLE_SIZE;
+    dfn_.vkInvalidateMappedMemoryRanges(device_, 1, &rango);
+
+    const uint8_t* datos = static_cast<const uint8_t*>(medida_ptr_);
+    const auto px = [&](uint32_t k, int x, int y) { return datos + plano * k + (size_t(y) * ancho_ + x) * 4; };
+    constexpr int kPaso = 4;
+    double d_reales = 0, d_anterior = 0, d_actual = 0, d_media = 0;
+    uint64_t n = 0;
+    for (int y = 0; y < int(alto_); y += kPaso) {
+      for (int x = 0; x < int(ancho_); x += kPaso) {
+        const uint8_t *a = px(0, x, y), *b = px(1, x, y), *g = px(2, x, y);
+        for (int c = 0; c < 3; ++c) {
+          d_reales += std::abs(int(a[c]) - int(b[c]));
+          d_anterior += std::abs(int(g[c]) - int(a[c]));
+          d_actual += std::abs(int(g[c]) - int(b[c]));
+          d_media += std::abs(2 * int(g[c]) - int(a[c]) - int(b[c])) * 0.5;
+        }
+        ++n;
+      }
+    }
+    const double norma = n ? 1.0 / (3.0 * double(n)) : 0.0;
+    // The vertical and horizontal shift that best lines the generated frame up with the current one.
+    const auto error_con = [&](int dx, int dy) {
+      double e = 0;
+      uint64_t m = 0;
+      for (int y = 64; y < int(alto_) - 64; y += kPaso) {
+        for (int x = 64; x < int(ancho_) - 64; x += kPaso) {
+          const uint8_t *g = px(2, x, y), *b = px(1, x + dx, y + dy);
+          e += std::abs(int(g[0]) - int(b[0])) + std::abs(int(g[1]) - int(b[1])) + std::abs(int(g[2]) - int(b[2]));
+          ++m;
+        }
+      }
+      return m ? e / (3.0 * double(m)) : 0.0;
+    };
+    int mejor_dy = 0, mejor_dx = 0;
+    double error_dy = error_con(0, 0), error_dx = error_dy;
+    for (int d = -48; d <= 48; d += 2) {
+      const double ey = error_con(0, d), ex = error_con(d, 0);
+      if (ey < error_dy) error_dy = ey, mejor_dy = d;
+      if (ex < error_dx) error_dx = ex, mejor_dx = d;
+    }
+    ++medidas_;
+    REXLOG_INFO("[lsfg] medida {}: real anterior-actual {:.2f}; inventado contra anterior {:.2f}, contra actual {:.2f}, "
+                "contra la media {:.2f}; mejor desplazamiento contra el actual dy {} ({:.2f}) dx {} ({:.2f})",
+                medidas_, d_reales * norma, d_anterior * norma, d_actual * norma, d_media * norma, mejor_dy, error_dy,
+                mejor_dx, error_dx);
+    static const std::string carpeta = REXCVAR_GET(nfsmw_lsfg_volcado);
+    static const int32_t etapas = REXCVAR_GET(nfsmw_lsfg_etapas);
+    if (!carpeta.empty() && etapas > 0 && medidas_ == uint64_t(etapas)) {
+      VolcarEtapas(carpeta);
+    }
+    if (!carpeta.empty() && (medidas_ <= 4 || medidas_ == uint64_t(etapas))) {
+      const char* nombres[3] = {"anterior", "actual", "inventado"};
+      for (uint32_t k = 0; k < 3; ++k) {
+        const std::string ruta = carpeta + "/lsfg_" + std::to_string(medidas_) + "_" + nombres[k] + "_" +
+                                 std::to_string(ancho_) + "x" + std::to_string(alto_) + ".rgba";
+        if (FILE* f = std::fopen(ruta.c_str(), "wb")) {
+          std::fwrite(datos + plano * k, 1, size_t(plano), f);
+          std::fclose(f);
+        }
+      }
+    }
+  }
+
+  static uint32_t BytesPorTexel(VkFormat f) {
+    switch (f) {
+      case VK_FORMAT_R8_UNORM: case VK_FORMAT_R8_SNORM: case VK_FORMAT_R8_UINT: return 1;
+      case VK_FORMAT_R8G8_UNORM: case VK_FORMAT_R8G8_SNORM: case VK_FORMAT_R16_SFLOAT: case VK_FORMAT_R16_UNORM:
+      case VK_FORMAT_R16_UINT: return 2;
+      case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SNORM: case VK_FORMAT_B8G8R8A8_UNORM:
+      case VK_FORMAT_R16G16_SFLOAT: case VK_FORMAT_R16G16_UNORM: case VK_FORMAT_R32_SFLOAT: case VK_FORMAT_R32_UINT:
+      case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_B10G11R11_UFLOAT_PACK32: return 4;
+      case VK_FORMAT_R16G16B16A16_SFLOAT: case VK_FORMAT_R16G16B16A16_UNORM: case VK_FORMAT_R32G32_SFLOAT: return 8;
+      case VK_FORMAT_R32G32B32A32_SFLOAT: return 16;
+      default: return 0;
+    }
+  }
+
+  // nfsmw_lsfg_etapas: every intermediate image of this present(), to compare drivers stage by stage.
+  void VolcarEtapas(const std::string& carpeta) {
+    std::vector<LSFG_NFSMW::DebugImage> imagenes;
+    try {
+      imagenes = LSFG_NFSMW::debugImages();
+    } catch (const std::exception& e) {
+      REXLOG_WARN("[lsfg] etapas: {}", e.what());
+      return;
+    }
+    uint32_t n = 0;
+    for (size_t idx = 0; idx < imagenes.size(); ++idx) {
+      const auto& im = imagenes[idx];
+      const uint32_t bpt = BytesPorTexel(im.format);
+      const VkDeviceSize tam = VkDeviceSize(im.extent.width) * im.extent.height * bpt;
+      if (bpt == 0 || tam == 0 || tam > medida_cap_) {
+        REXLOG_WARN("[lsfg] etapas: {} sin volcar (formato {}, {}x{})", im.name, int(im.format), im.extent.width,
+                    im.extent.height);
+        continue;
+      }
+      if (!Empezar(medida_)) return;
+      Barrera(medida_.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+              VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+              VK_ACCESS_TRANSFER_READ_BIT);
+      VkBufferImageCopy region{};
+      region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.imageExtent = {im.extent.width, im.extent.height, 1};
+      dfn_.vkCmdCopyImageToBuffer(medida_.cmd, im.image, VK_IMAGE_LAYOUT_GENERAL, medida_buf_, 1, &region);
+      Barrera(medida_.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+              VK_ACCESS_HOST_READ_BIT);
+      if (!Enviar(medida_)) return;
+      dfn_.vkWaitForFences(device_, 1, &medida_.valla, VK_TRUE, UINT64_MAX);
+      dfn_.vkResetFences(device_, 1, &medida_.valla);
+      medida_.pendiente = false;
+      VkMappedMemoryRange rango{};
+      rango.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+      rango.memory = medida_mem_;
+      rango.size = VK_WHOLE_SIZE;
+      dfn_.vkInvalidateMappedMemoryRanges(device_, 1, &rango);
+      char nombre[160];
+      std::snprintf(nombre, sizeof(nombre), "/etapa_%03zu_%s_%ux%u_f%d.raw", idx, im.name.c_str(), im.extent.width,
+                    im.extent.height, int(im.format));
+      if (FILE* f = std::fopen((carpeta + nombre).c_str(), "wb")) {
+        std::fwrite(medida_ptr_, 1, size_t(tam), f);
+        std::fclose(f);
+        ++n;
+      }
+    }
+    REXLOG_INFO("[lsfg] etapas: {} de {} imagenes intermedias volcadas en {}", n, imagenes.size(), carpeta);
+  }
 
   bool CrearComandos(Comandos* comandos, uint32_t cuantos) {
     for (uint32_t i = 0; i < cuantos; ++i) {
@@ -684,8 +921,11 @@ class LsfgVulkanImpl final : public LsfgVulkan {
       prisa_ = false;
       candado.unlock();
       // The generated ones, then the real one, one step apart: (multiplier) steps per interval.
-      std::vector<VkImageView> cola = e.generadas;
-      cola.push_back(e.real);
+      // nfsmw_lsfg_mostrar: to tell a fault of the generated frames from one of the copy and presentation.
+      static const std::string mostrar = REXCVAR_GET(nfsmw_lsfg_mostrar);
+      std::vector<VkImageView> cola;
+      if (mostrar != "reales") cola = e.generadas;
+      if (mostrar != "inventados" || cola.empty()) cola.push_back(e.real);
       const auto paso = std::chrono::duration<double, std::milli>(e.intervalo_ms / double(generadas_ + 1));
       for (size_t i = 0; i < cola.size(); ++i) {
         if (i > 0) {
@@ -801,6 +1041,14 @@ class LsfgVulkanImpl final : public LsfgVulkan {
   Entrega pendiente_;
   bool hay_pendiente_ = false, ocupado_ = false, prisa_ = false, salir_ = false;
   std::atomic<uint64_t> recortados_{0};
+
+  // nfsmw_lsfg_medir (ring thread).
+  Comandos medida_{};
+  VkBuffer medida_buf_ = VK_NULL_HANDLE;
+  VkDeviceMemory medida_mem_ = VK_NULL_HANDLE;
+  VkDeviceSize medida_cap_ = 0;
+  void* medida_ptr_ = nullptr;
+  uint64_t medidas_ = 0;
 };
 
 }  // namespace
@@ -808,6 +1056,14 @@ class LsfgVulkanImpl final : public LsfgVulkan {
 bool Activo() {
   static const bool activo = REXCVAR_GET(nfsmw_lsfg);
   return activo;
+}
+
+uint32_t MultiplicadorActivo() {
+  const int64_t ultima = g_ultima_generacion_ms.load(std::memory_order_relaxed);
+  if (ultima == 0 || RelojMs() - ultima > 1000) {
+    return 0;
+  }
+  return g_multiplicador_mostrado.load(std::memory_order_relaxed);
 }
 
 std::unique_ptr<LsfgVulkan> LsfgVulkan::Crear(const VulkanDevice* dispositivo, const RecursosSalida& recursos) {

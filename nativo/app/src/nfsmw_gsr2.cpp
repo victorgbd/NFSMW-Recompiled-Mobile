@@ -30,10 +30,15 @@
 //    raindrops read it). Where the final frame differs from that copy, it is HUD (or raindrops): no history there.
 //
 //  WHICH CAMERA GOES WITH WHICH SWAP
-//  The preparer fills frame N's command list (sub_82445660, eView::Update inside) and the executor runs it and
-//  calls VdSwap; the preparer can already be filling N+1 when VdSwap(N) runs. So the camera is queued when the
-//  fill ends and VdSwap takes the oldest one, writes its number in the PM4_XE_SWAP packet (SDK patch,
+//  For frame N the preparer (sub_824411B8) calls sub_82441100, which runs every eView::Update (camera and
+//  jitter), and then sub_82445660, which sets the handoff flag and fills the command list while the executor
+//  already runs it; the list ends with VdSwap(N). It only starts once frame N-1 has been executed, its Swap
+//  included. So the camera is queued on entering sub_82445660 (before any command of N) and VdSwap takes the
+//  oldest one, writes its number in the PM4_XE_SWAP packet (SDK patch,
 //  xboxkrnl_video.cpp) and the ring thread finds it again by that number when it presents that Swap.
+//
+//  Until 2026-12-06 the bracket was around sub_82445660, after the views were updated: no camera was ever taken
+//  and no jitter applied, so every frame went without history.
 //
 //  WITHOUT TESTING ON A PHONE (written 2026-11-11). What to look at first: the log lines "[gsr2]"; that the image
 //  is not shaken by the jitter (if it is, nfsmw_gsr2_jitter=false); trails behind the cars; the HUD.
@@ -164,6 +169,10 @@ bool Activo() {
   return activo;
 }
 
+// Not through Activo(): the app's label asks from the start, maybe before the cvars are read, and Activo() would
+// keep that false for good. g_escalando only becomes true once GSR 2 has upscaled a frame.
+bool Escalando() { return g_escalando.load(std::memory_order_relaxed); }
+
 void EmpezarLlenado() {
   if (!Activo()) {
     return;
@@ -195,6 +204,7 @@ void TerminarLlenado() {
   Llenado& l = g_llenado;
   l.dentro = false;
   Camara camara = l.camara;
+  l.camara = Camara{};  // a fill without its views first (none expected) gets no camera, not this one again
   if (camara.valida) {
     camara.jitter_ndc[0] = l.jitter_ndc[0];
     camara.jitter_ndc[1] = l.jitter_ndc[1];

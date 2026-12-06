@@ -19,6 +19,10 @@ namespace nfsmw::lsfg {
 // nfsmw_lsfg, read once.
 bool Activo();
 
+// Frames shown per game frame while frames are being generated (2 = x2), 0 if none were generated in the last
+// second (off, failed, or the game paused). For the app's fps label.
+uint32_t MultiplicadorActivo();
+
 // What the native renderer's output pass gives it (all owned by the renderer, alive while this lives).
 struct RecursosSalida {
   VkRenderPass render_pass_salida = VK_NULL_HANDLE;  // into VulkanPresenter::kGuestOutputFormat

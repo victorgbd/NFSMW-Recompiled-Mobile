@@ -67,7 +67,10 @@ namespace LSFG::Core {
         DescriptorSet& operator=(DescriptorSet&&) noexcept = default;
         ~DescriptorSet() = default;
     private:
+        friend class DescriptorSetUpdateBuilder;
         std::shared_ptr<VkDescriptorSet> descriptorSet;
+        // NFSMW: the constant buffer's data, pushed as push constants on bind.
+        mutable std::shared_ptr<std::vector<uint8_t>> nfsmwPush;
     };
 
     ///

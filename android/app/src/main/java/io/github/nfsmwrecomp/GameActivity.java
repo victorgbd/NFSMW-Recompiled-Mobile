@@ -16,8 +16,12 @@ import android.os.ParcelFileDescriptor;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -59,6 +63,9 @@ public class GameActivity extends SDLActivity {
     static final String EXTRA_EDICION = "io.github.nfsmwrecomp.EDICION";
 
     private static final String TAG = "nfsmw";
+    /** Las marcas del rotulo de fps: generacion de fotogramas y escalador. */
+    private static final int COLOR_GENERACION = 0xFF7CFC7C;
+    private static final int COLOR_ESCALADOR = 0xFF7CC8FF;
 
     private String[] argumentos = new String[0];
     /** Cual libmain cargar: la de la edicion de la ISO. */
@@ -74,6 +81,16 @@ public class GameActivity extends SDLActivity {
 
     /** Milisegundos por fotograma, media del ultimo medio segundo. */
     private static native float nativeMsPorFotograma();
+
+    /**
+     * Generacion de fotogramas (nfsmw_lsfg): fotogramas mostrados por cada uno del juego
+     * mientras se estan generando (2 = x2), 0 si no se genero en el ultimo segundo.
+     * Solo el motor nativo la tiene.
+     */
+    private static native int nativeGeneracionFotogramas();
+
+    /** El escalador activo ("SGSR2", "SGSR1", "FSR", "CAS" o "" con el bilineal). Solo el motor nativo. */
+    private static native String nativeEscalador();
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -134,6 +151,10 @@ public class GameActivity extends SDLActivity {
                 getWindow().setAttributes(atributos);
             }
             lista.add(String.format(Locale.ROOT, "--nfsmw_proporcion_pantalla=%.4f", proporcionPantalla()));
+        }
+
+        if (lista.contains("--nfsmw_lsfg=true")) {
+            pedirRefrescoMaximo();
         }
 
         argumentos = lista.toArray(new String[0]);
@@ -299,6 +320,38 @@ public class GameActivity extends SDLActivity {
         return Math.max(ancho, alto) / (double) Math.max(1, Math.min(ancho, alto));
     }
 
+    /**
+     * Generacion de fotogramas (nfsmw_lsfg): la pantalla a su refresco mas alto.
+     * Sin pedirlo, Android deja la app a 60 Hz (en el RedMagic, 60 de 144), y
+     * con el juego a 30 un x3 o un x4 tira los fotogramas inventados que no
+     * caben: se ve igual que x2. Solo con la misma resolucion (cambiarla
+     * parpadea y recrea la superficie). Quien elige generar fotogramas ya
+     * asume el gasto.
+     */
+    private void pedirRefrescoMaximo() {
+        Display pantalla = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? getDisplay() : getWindowManager().getDefaultDisplay();
+        if (pantalla == null) {
+            return;
+        }
+        Display.Mode actual = pantalla.getMode();
+        Display.Mode mejor = actual;
+        for (Display.Mode m : pantalla.getSupportedModes()) {
+            if (m.getPhysicalWidth() == actual.getPhysicalWidth()
+                    && m.getPhysicalHeight() == actual.getPhysicalHeight()
+                    && m.getRefreshRate() > mejor.getRefreshRate()) {
+                mejor = m;
+            }
+        }
+        WindowManager.LayoutParams atributos = getWindow().getAttributes();
+        atributos.preferredDisplayModeId = mejor.getModeId();
+        getWindow().setAttributes(atributos);
+        if (BuildConfig.DEBUG || BuildConfig.REGISTRO) {
+            Log.i(TAG, String.format(Locale.ROOT, "Generacion de fotogramas: pantalla a %.0f Hz (estaba a %.0f)",
+                    mejor.getRefreshRate(), actual.getRefreshRate()));
+        }
+    }
+
     /** Un rotulo en la esquina con los fps del juego, cada medio segundo. */
     private void ponerContadorFps() {
         if (mLayout == null) {
@@ -323,6 +376,9 @@ public class GameActivity extends SDLActivity {
             // El ultimo texto puesto: setText relanza la maquetacion del rotulo
             // aunque el texto no cambie, y con los fps clavados es lo normal.
             private String ultimo = "";
+            // Solo se pregunta mientras la generacion de fotogramas esta pedida.
+            private final boolean conGeneracion = Arrays.asList(argumentos).contains("--nfsmw_lsfg=true");
+            private boolean motorNativo = true;
 
             @Override
             public void run() {
@@ -333,12 +389,41 @@ public class GameActivity extends SDLActivity {
                 } catch (UnsatisfiedLinkError e) {
                     fps = ms = -1;
                 }
+                int generacion = 0;
+                String escalador = "";
+                if (motorNativo) {
+                    try {
+                        if (conGeneracion) generacion = nativeGeneracionFotogramas();
+                        escalador = nativeEscalador();
+                    } catch (UnsatisfiedLinkError e) {
+                        motorNativo = false;  // motor de Xenos: no las tiene
+                    }
+                }
                 String texto = fps < 0
                         ? "-- fps"
                         : String.format(Locale.ROOT, "%.0f fps  %.1f ms", fps, ms);
-                if (!texto.equals(ultimo)) {
-                    textoFps.setText(texto);
-                    ultimo = texto;
+                String lsfg = generacion > 1 ? "  LSFG x" + generacion : "";
+                String esc = escalador == null || escalador.isEmpty() ? "" : "  " + escalador;
+                String todo = texto + lsfg + esc;
+                if (!todo.equals(ultimo)) {
+                    if (todo.length() == texto.length()) {
+                        textoFps.setText(texto);
+                    } else {
+                        // Las marcas en color, para verlas de un vistazo.
+                        SpannableString rotulo = new SpannableString(todo);
+                        int i = texto.length();
+                        if (!lsfg.isEmpty()) {
+                            rotulo.setSpan(new ForegroundColorSpan(COLOR_GENERACION), i, i + lsfg.length(),
+                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            i += lsfg.length();
+                        }
+                        if (!esc.isEmpty()) {
+                            rotulo.setSpan(new ForegroundColorSpan(COLOR_ESCALADOR), i, i + esc.length(),
+                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        }
+                        textoFps.setText(rotulo);
+                    }
+                    ultimo = todo;
                 }
                 reloj.postDelayed(this, 500);
             }

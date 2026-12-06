@@ -15,10 +15,15 @@ namespace nfsmw::gsr2 {
 
 // nfsmw_gsr2, read once (the first time it is asked).
 bool Activo();
+// The last presented frame went through GSR 2 (it was upscaling). For the app's fps label.
+bool Escalando();
 
 // ---- Game threads ---------------------------------------------------------------------------------------
-// Around sub_82445660 (the preparer fills the frame's command list; every eView::Update is inside).
+// Each frame the preparer calls sub_82441100 (every eView::Update: the camera and the jitter) and then
+// sub_82445660 (fills the frame's command list, which ends with its Swap).
+// Before sub_82441100: picks the frame's jitter phase and starts taking view 1's camera.
 void EmpezarLlenado();
+// On entering sub_82445660: queues the frame's camera for its Swap.
 void TerminarLlenado();
 // From the sub_8243EB70 hook (eView::Update, with the projection written and before view x projection): adds
 // the frame's jitter to the projection of the views drawn into the scene's target.

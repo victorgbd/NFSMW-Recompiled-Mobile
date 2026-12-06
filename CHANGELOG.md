@@ -10,6 +10,13 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Añadido
 
+- **Rótulo de fps con la generación de fotogramas y el escalador** (0.5.9, Android, motor nativo):
+  al lado de los ms sale «LSFG x2» (x3, x4) en verde mientras se están generando fotogramas (se
+  apaga si en el último segundo no se generó ninguno) y el escalador en azul: «SGSR2», «SGSR1»,
+  «FSR» o «CAS» (nada con el bilineal). JNI `nativeGeneracionFotogramas` y `nativeEscalador`.
+- **Variables de entorno para Turnip** (0.5.9, cvar `android_turnip_env`, «VAR=valor~VAR2=valor»,
+  `+` en lugar de comas): se ponen antes de cargar el controlador, junto a `TU_DEBUG`. Para
+  diagnosticar sin recompilar.
 - **Actualizaciones desde GitHub** (0.5.8, Android, APK de todas las ediciones): tarjeta «Actualizaciones»
   en Otras opciones. Al abrir el lanzador (como mucho cada 3 horas; se puede apagar) o con «Buscar
   ahora», pregunta a la API de GitHub por la última release de `victorgbd/NFSMW-Recompiled-Mobile`
@@ -592,6 +599,9 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Cambiado
 
+- **Con la generación de fotogramas, la pantalla a su refresco más alto** (0.5.9, Android): sin
+  pedirlo, Android deja la app a 60 Hz y con el juego a 30 un x3 o x4 tiraba los fotogramas que no
+  caben. Solo modos de la misma resolución.
 - **Girar con flechas, a tope de golpe como el teclado de PC** (0.5.6): antes el giro empezaba al
   50 % y llegaba al 100 % en 300 ms. En la versión de PC la tecla llega al coche como 1.0 sin
   rampa, y lo gradual lo pone la física (`SuspensionRacer::DoHumanSteering`: 180°/s como mucho,
@@ -761,6 +771,28 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Arreglado
 
+- **La generación de fotogramas de Lossless Scaling no funcionaba en ningún móvil** (0.5.9, motor
+  nativo; probada en el RedMagic con el controlador de Qualcomm, v891.17, Turnip Gen8 V39 y
+  Turnip v27.0.0-R3). Tres fallos encadenados:
+  - El SDK pedía `nullDescriptor` (`VK_EXT_robustness2`) solo en el motor de Xenos, así que LSFG
+    se apagaba al arrancar sin decir nada en la release (el reporte del Fold 7).
+  - lsfg-vk creaba sus imágenes como memoria externa (compartible entre procesos) y las enlazaba
+    con memoria normal: Turnip lo deja pasar, el controlador de Qualcomm no. Sin descriptor de
+    fichero ya no las pide externas (`image.cpp`).
+  - Con Turnip, los shaders de LSFG leían ceros de cualquier descriptor de buffer (uniforme o de
+    almacenamiento) y los fotogramas inventados salían duplicados y desplazados: la imagen
+    «vibraba». Las constantes van ahora como push constants (traductor DXBC y
+    `descriptorset.cpp`/`pipeline.cpp` de framegen), el mismo camino para todos los controladores.
+- **GSR 2 no usaba el fotograma anterior** (0.5.9): la cámara se capturaba alrededor de
+  `sub_82445660`, pero la vista se actualiza antes, en `sub_82441100`; sin cámara cada fotograma
+  iba sin historial (puntitos en los brillos y sin suavizado temporal). Ahora la captura empieza en
+  un gancho de `sub_82441100` y la cámara se encola al entrar en `sub_82445660`.
+- **Puntos de colores con GSR 2** (0.5.9): píxeles sueltos verdes, azules o magenta en bordes con
+  movimiento (asfalto, retrovisor, HUD). Los pesos Lanczos de la pasada de escalado tienen lóbulos
+  negativos y, según dónde cae el píxel, casi se anulan: al dividir, cada canal saltaba a un extremo
+  de la caja. Donde la suma está mal condicionada se usa el centro gaussiano de la caja; además,
+  se descartan los NaN de la historia (fp16: no se iban nunca) y la salida va a [0, 1]
+  (`nfsmw_sgsr2_escalar.frag`). En capturas conduciendo, con y sin LSFG: de 61 píxeles así a 0.
 - **Los nombres de las ediciones salían en español en todos los idiomas** (Android, lanzador):
   «PAL España», «Japón», «PAL Reino Unido»... venían tal cual de `tools/ediciones/ediciones.json`.
   Ahora cada edición tiene su nombre en los 10 idiomas (`edicion_nombre_<id>` en `values-*`,

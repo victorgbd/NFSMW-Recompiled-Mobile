@@ -55,6 +55,15 @@ void present();
 /// The generated frames of the last present(), in display order (GENERAL layout once that work has run).
 std::vector<Image> outputs();
 
+/// Diagnostics (nfsmw_lsfg_etapas): every intermediate image of the last present(), in pipeline order. Only in
+/// performance mode (3.1p); empty otherwise.
+struct DebugImage {
+    std::string name;
+    VkImage image = VK_NULL_HANDLE;
+    VkExtent2D extent{};
+    VkFormat format = VK_FORMAT_UNDEFINED;
+};
+std::vector<DebugImage> debugImages();
 /// Waits for every submitted generation and destroys the context.
 void deleteContext();
 void finalize();

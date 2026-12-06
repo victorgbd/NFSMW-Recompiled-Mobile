@@ -19,7 +19,8 @@ Context::Context(Vulkan& vk,
     // import input images
     // NFSMW: also color attachment and transfer destination, so the renderer draws the frame into them.
     const VkImageUsageFlags inputUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT;  // NFSMW: and read back by nfsmw_lsfg_medir
     this->inImg_0 = Core::Image(vk.device, extent, format, inputUsage, VK_IMAGE_ASPECT_COLOR_BIT, in0);
     this->inImg_1 = Core::Image(vk.device, extent, format, inputUsage, VK_IMAGE_ASPECT_COLOR_BIT, in1);
 
