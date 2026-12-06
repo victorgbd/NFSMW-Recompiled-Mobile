@@ -815,7 +815,7 @@ final class ServidorEa {
             f.put("OPID" + i, j.id);
             f.put("ADDR" + i, j.ip);
             f.put("LADDR" + i, j.ip);
-            f.put("MADDR" + i, j.maddr);
+            f.put("MADDR" + i, maddrVisto(j, mira));
             f.put("OPPART" + i, 0);
             f.put("OPPARAM" + i, j.opparam);
             f.put("OPFLAG" + i, 0);
@@ -1040,8 +1040,8 @@ final class ServidorEa {
         for (Sesion otro : sesiones) {
             if (otro != ses && otro.sala != null && otro.sala == sala.id) {
                 log("   +usr " + ses.nombre() + " -> " + otro.nombre());
-                otro.escribir(registroUsuario(ses, "+usr"));
-                r.add(registroUsuario(otro, "+usr"));
+                otro.escribir(registroUsuario(ses, "+usr", otro));
+                r.add(registroUsuario(otro, "+usr", ses));
             }
         }
         r.add(registroUsuario(ses, "+usr"));
@@ -1190,7 +1190,7 @@ final class ServidorEa {
         if (ses.sala != null) {
             for (Sesion otro : sesiones) {
                 if (otro != ses && otro.sala != null && otro.sala.equals(ses.sala)) {
-                    otro.escribir(registroUsuario(ses, "+usr"));
+                    otro.escribir(registroUsuario(ses, "+usr", otro));
                 }
             }
             r.add(registroUsuario(ses, "+usr"));
@@ -1201,13 +1201,97 @@ final class ServidorEa {
         }
     }
 
-    /** +who / +usr: G (su partida; 0 = ninguna) y MA (sin el, ConnApi sin XUID). */
+    /**
+     * El MADDR de ses tal como lo recibe `mira`. Cada movil pone en el la IP de
+     * su ruta por defecto (la de su Wi-Fi) y los demas le mandan la carrera ahi.
+     * Por una VPN esa IP no la alcanza nadie: los demas reciben la que ve el
+     * servidor, por la que el movil le llega. En una LAN es la misma y no cambia
+     * nada. Se deja como esta para el propio movil, para otro detras de la misma
+     * IP y para una de bucle. Como shown_maddr en ea_server.py.
+     */
+    private static String maddrVisto(Sesion ses, Sesion mira) {
+        if (mira == null || mira == ses || mira.ip.equals(ses.ip) || ses.ip.startsWith("127.")) {
+            return ses.maddr;
+        }
+        return maddrConIp(ses.maddr, ses.ip);
+    }
+
+    /**
+     * MADDR ("$<XUID>^<XNADDR en texto binario>") con la IP de la XNADDR (sus 4
+     * primeros bytes, ina) cambiada por `ip`. Igual si no se puede leer. El texto
+     * binario de DirtySock: 7 bits por caracter (con el alto puesto), los bajos
+     * primero.
+     */
+    static String maddrConIp(String maddr, String ip) {
+        int sep = maddr.indexOf('^');
+        if (sep < 0) {
+            return maddr;
+        }
+        String texto = maddr.substring(sep + 1);
+        byte[] nueva;
+        try {
+            InetAddress a = InetAddress.getByName(ip);
+            if (!(a instanceof Inet4Address)) {
+                return maddr;
+            }
+            nueva = a.getAddress();
+        } catch (IOException e) {
+            return maddr;
+        }
+        byte[] datos = decodificar7(texto);
+        if (datos.length < 4 || !codificar7(datos).equals(texto)) {
+            return maddr;
+        }
+        System.arraycopy(nueva, 0, datos, 0, 4);
+        return maddr.substring(0, sep + 1) + codificar7(datos);
+    }
+
+    static byte[] decodificar7(String texto) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        long acc = 0;
+        int bits = 0;
+        for (int i = 0; i < texto.length(); i++) {
+            acc |= (long) (texto.charAt(i) & 0x7F) << bits;
+            bits += 7;
+            while (bits >= 8) {
+                out.write((int) (acc & 0xFF));
+                acc >>>= 8;
+                bits -= 8;
+            }
+        }
+        return out.toByteArray();
+    }
+
+    static String codificar7(byte[] datos) {
+        StringBuilder out = new StringBuilder();
+        long acc = 0;
+        int bits = 0;
+        for (byte b : datos) {
+            acc |= (long) (b & 0xFF) << bits;
+            bits += 8;
+            while (bits >= 7) {
+                out.append((char) (0x80 | (acc & 0x7F)));
+                acc >>>= 7;
+                bits -= 7;
+            }
+        }
+        if (bits > 0) {
+            out.append((char) (0x80 | acc));
+        }
+        return out.toString();
+    }
+
     private static byte[] registroUsuario(Sesion ses, String orden) {
+        return registroUsuario(ses, orden, null);
+    }
+
+    /** +who / +usr para `mira` (null: el propio): G (su partida; 0 = ninguna) y MA (sin el, ConnApi sin XUID). */
+    private static byte[] registroUsuario(Sesion ses, String orden, Sesion mira) {
         return mensaje(orden, campos(
                 "I", ses.id,
                 "M", ses.nombreCuenta,
                 "N", ses.nombre(),
-                "MA", ses.maddr,
+                "MA", maddrVisto(ses, mira),
                 "A", ses.ip,
                 "LA", ses.ip,
                 "G", ses.partida != null ? ses.partida.f.get("IDENT") : 0,
