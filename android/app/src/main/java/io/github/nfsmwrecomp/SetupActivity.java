@@ -117,13 +117,17 @@ public class SetupActivity extends AppCompatActivity {
     private static final int S_CONTROLES = 4;
     private static final int S_IDIOMA = 5;
     private static final int S_OTRAS = 6;
-    private static final int S_AVANZADO = 7;
+    // Solo en el APK que hace apk_ediciones.py (Actualizaciones.disponible()); si no, oculta.
+    private static final int S_ACTUALIZACIONES = 7;
+    private static final int S_AVANZADO = 8;
     private static final int[] SECCIONES = {R.string.seccion_juego, R.string.seccion_pantalla,
             R.string.seccion_graficos, R.string.seccion_multijugador, R.string.seccion_controles,
-            R.string.seccion_idioma, R.string.seccion_otras, R.string.seccion_avanzado};
+            R.string.seccion_idioma, R.string.seccion_otras, R.string.seccion_actualizaciones,
+            R.string.seccion_avanzado};
     private static final int[] ICONOS = {R.drawable.ic_juego, R.drawable.ic_pantalla,
             R.drawable.ic_graficos, R.drawable.ic_multijugador, R.drawable.ic_controles,
-            R.drawable.ic_idioma, R.drawable.ic_ajustes, R.drawable.ic_avanzado};
+            R.drawable.ic_idioma, R.drawable.ic_ajustes, R.drawable.ic_actualizaciones,
+            R.drawable.ic_avanzado};
     // La seccion abierta sobrevive a girar el movil y a cambiar de idioma.
     private static final String ESTADO_SECCION = "seccion";
     private int seccion = S_JUEGO;
@@ -202,14 +206,15 @@ public class SetupActivity extends AppCompatActivity {
     private boolean comprobandoParaJugar;
     private int comprobaciones;
     // Versiones nuevas en GitHub (Actualizaciones): la consulta y la descarga, en su hilo.
-    // Al abrir, como mucho una consulta cada BUSCAR_CADA_MS. pendienteDePermiso: la que se
+    // Al abrir, una consulta cada vez que se abre el lanzador. pendienteDePermiso: la que se
     // instala al volver de dar permiso para instalar apps.
-    private static final long BUSCAR_CADA_MS = 3 * 60 * 60 * 1000L;
     private final ExecutorService descargas = Executors.newSingleThreadExecutor();
     private volatile boolean descargaCancelada;
     private Actualizaciones.Version pendienteDePermiso;
     private TextView textoActualizacion;
     private MaterialButton botonBuscarActualizacion;
+    /** «Buscar actualizaciones al abrir»: el aviso puede apagarlo («No volver a avisar»). */
+    private MaterialSwitch interruptorActualizaciones;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -406,6 +411,9 @@ public class SetupActivity extends AppCompatActivity {
         lista.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < SECCIONES.length; i++) {
             entradasMenu[i] = entradaMenu(i);
+            if (i == S_ACTUALIZACIONES && !Actualizaciones.disponible()) {
+                entradasMenu[i].setVisibility(View.GONE);
+            }
             lista.addView(entradasMenu[i]);
         }
         ScrollView desplazarMenu = new ScrollView(this);
@@ -441,13 +449,16 @@ public class SetupActivity extends AppCompatActivity {
                 MotorNativo.ACTIVO ? tarjetaServidorLan() : null);
         paneles[S_CONTROLES] = panel(tarjetaControles());
         paneles[S_IDIOMA] = panel(tarjetaIdioma());
-        paneles[S_OTRAS] = panel(soloNativo(tarjetaSonido()), tarjetaRendimiento(),
-                Actualizaciones.disponible() ? tarjetaActualizaciones() : null);
+        paneles[S_OTRAS] = panel(soloNativo(tarjetaSonido()), tarjetaRendimiento());
+        paneles[S_ACTUALIZACIONES] = panel(Actualizaciones.disponible() ? tarjetaActualizaciones() : null);
         paneles[S_AVANZADO] = panel(tarjetaAvanzado());
         for (View p : paneles) {
             contenido.addView(p);
         }
         raiz.addView(contenido, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        if (seccion == S_ACTUALIZACIONES && !Actualizaciones.disponible()) {
+            seccion = S_JUEGO;
+        }
         mostrarSeccion(seccion);
 
         // Fuera de las barras del sistema y el recorte de la camara. El teclado
@@ -1322,10 +1333,12 @@ public class SetupActivity extends AppCompatActivity {
         estilarBotonSecundario(botonBuscarActualizacion);
         botonBuscarActualizacion.setOnClickListener(v -> buscarActualizacion(true));
 
+        View filaAuto = interruptor(R.string.actualizaciones_auto, R.string.actualizaciones_auto_resumen,
+                ajustes.buscarActualizaciones(), ajustes::buscarActualizaciones);
+        interruptorActualizaciones = (MaterialSwitch) ((ViewGroup) filaAuto).getChildAt(0);
         return tarjeta(
             seccion(R.string.seccion_actualizaciones),
-            interruptor(R.string.actualizaciones_auto, R.string.actualizaciones_auto_resumen,
-                    ajustes.buscarActualizaciones(), ajustes::buscarActualizaciones),
+            filaAuto,
             textoActualizacion,
             botonBuscarActualizacion
         );
@@ -1333,20 +1346,17 @@ public class SetupActivity extends AppCompatActivity {
 
     /**
      * Pregunta a GitHub por la ultima version. Al abrir (aMano = false) solo si esta
-     * activado, como mucho cada BUSCAR_CADA_MS, sin decir nada si no hay nueva o no hay
-     * red, y sin ofrecer la que se salto. A mano, siempre, y dice lo que paso.
+     * activado, cada vez que se abre el lanzador, sin decir nada si no hay nueva o no hay
+     * red. A mano, siempre, y dice lo que paso.
      */
     private void buscarActualizacion(boolean aMano) {
         if (!Actualizaciones.disponible()) {
             return;
         }
         if (!aMano) {
-            long ahora = System.currentTimeMillis();
-            if (!ajustes.buscarActualizaciones()
-                    || Math.abs(ahora - ajustes.ultimaBusquedaActualizaciones()) < BUSCAR_CADA_MS) {
+            if (!ajustes.buscarActualizaciones()) {
                 return;
             }
-            ajustes.ultimaBusquedaActualizaciones(ahora);
         } else {
             textoActualizacion.setText(R.string.actualizacion_buscando);
             botonBuscarActualizacion.setEnabled(false);
@@ -1377,14 +1387,18 @@ public class SetupActivity extends AppCompatActivity {
                     return;
                 }
                 textoActualizacion.setText(getString(R.string.actualizacion_nueva_titulo, v.version));
-                if (aMano || !v.version.equals(ajustes.versionSaltada())) {
+                // Al abrir, solo si sigue activado: «No volver a avisar» pudo apagarlo mientras.
+                if (aMano || ajustes.buscarActualizaciones()) {
                     ofrecerActualizacion(v);
                 }
             });
         });
     }
 
-    /** La version nueva, con sus notas: instalarla, luego, o saltarla. */
+    /**
+     * La version nueva, con sus notas: instalarla, luego, o no volver a avisar al abrir
+     * (apaga «Buscar actualizaciones al abrir»; «Buscar ahora» sigue funcionando).
+     */
     private void ofrecerActualizacion(Actualizaciones.Version v) {
         StringBuilder texto = new StringBuilder(getString(R.string.actualizacion_nueva_detalle,
                 BuildConfig.VERSION_NAME, Formatter.formatShortFileSize(this, v.tamano)));
@@ -1396,13 +1410,21 @@ public class SetupActivity extends AppCompatActivity {
         if (!notas.isEmpty()) {
             texto.append("\n\n").append(notas);
         }
-        new MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder dialogo = new MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.actualizacion_nueva_titulo, v.version))
                 .setMessage(texto)
                 .setPositiveButton(R.string.actualizacion_instalar, (d, w) -> instalarActualizacion(v))
-                .setNegativeButton(R.string.actualizacion_luego, null)
-                .setNeutralButton(R.string.actualizacion_saltar, (d, w) -> ajustes.versionSaltada(v.version))
-                .show();
+                .setNegativeButton(R.string.actualizacion_luego, null);
+        if (ajustes.buscarActualizaciones()) {
+            dialogo.setNeutralButton(R.string.actualizacion_no_avisar, (d, w) -> {
+                ajustes.buscarActualizaciones(false);
+                if (interruptorActualizaciones != null) {
+                    interruptorActualizaciones.setChecked(false);
+                }
+                Toast.makeText(this, R.string.actualizacion_no_avisar_hecho, Toast.LENGTH_LONG).show();
+            });
+        }
+        dialogo.show();
     }
 
     /** Antes de bajar 120 MB: que Android deje a esta app instalar apps. */

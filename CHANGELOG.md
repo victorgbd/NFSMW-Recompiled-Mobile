@@ -599,6 +599,12 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Cambiado
 
+- **Actualizaciones: sección propia en el menú, búsqueda en cada apertura y «No volver a avisar»**
+  (0.5.10, Android): «Actualizaciones» deja Otras opciones y pasa a ser una entrada del menú lateral
+  (oculta si el APK no tiene repositorio). Al abrir el lanzador se pregunta a GitHub siempre, no como
+  mucho cada 3 horas. En el aviso, «Saltar esta versión» pasa a «No volver a avisar», que apaga
+  «Buscar actualizaciones al abrir» (sigue «Buscar ahora»). Las notas de la release se muestran con
+  los saltos de línea de dentro de un párrafo juntados, como en GitHub. Textos en los 10 idiomas.
 - **Con la generación de fotogramas, la pantalla a su refresco más alto** (0.5.9, Android): sin
   pedirlo, Android deja la app a 60 Hz y con el juego a 30 un x3 o x4 tiraba los fotogramas que no
   caben. Solo modos de la misma resolución.

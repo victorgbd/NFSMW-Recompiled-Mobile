@@ -311,7 +311,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">업데이트</string>
     <string name="actualizaciones_auto">시작할 때 업데이트 확인</string>
-    <string name="actualizaciones_auto_resumen">런처를 열 때(최대 3시간에 한 번) GitHub에 새 버전이 있는지 확인합니다. 요청하는 것은 그것뿐이며, 사용자나 휴대폰에 관한 정보는 보내지 않습니다.</string>
+    <string name="actualizaciones_auto_resumen">런처를 열 때마다 GitHub에 새 버전이 있는지 확인합니다. 요청하는 것은 그것뿐이며, 사용자나 휴대폰에 관한 정보는 보내지 않습니다.</string>
     <string name="actualizacion_version_actual">설치된 버전: %1$s</string>
     <string name="actualizacion_buscar">지금 확인</string>
     <string name="actualizacion_buscando">확인 중…</string>
@@ -322,7 +322,8 @@
     <string name="actualizacion_datos_moviles">모바일 데이터를 사용 중입니다.</string>
     <string name="actualizacion_instalar">다운로드 및 설치</string>
     <string name="actualizacion_luego">나중에</string>
-    <string name="actualizacion_saltar">이 버전 건너뛰기</string>
+    <string name="actualizacion_no_avisar">다시 알리지 않기</string>
+    <string name="actualizacion_no_avisar_hecho">시작할 때 알리지 않습니다. 업데이트에서 다시 켤 수 있습니다.</string>
     <string name="actualizacion_permiso_titulo">앱 설치 허용</string>
     <string name="actualizacion_permiso">업데이트를 설치하려면 NFSMW가 앱을 설치하도록 허용해야 합니다. 지금 설정이 열리면 켜고 돌아오세요.</string>
     <string name="actualizacion_abrir_ajustes">설정 열기</string>

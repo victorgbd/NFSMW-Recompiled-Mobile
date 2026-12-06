@@ -311,7 +311,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">更新</string>
     <string name="actualizaciones_auto">啟動時檢查更新</string>
-    <string name="actualizaciones_auto_resumen">開啟啟動器時（最多每 3 小時一次）向 GitHub 查詢是否有新版本。只會查詢這件事，不會傳送任何關於你或手機的資料。</string>
+    <string name="actualizaciones_auto_resumen">每次開啟啟動器時向 GitHub 查詢是否有新版本。只會查詢這件事，不會傳送任何關於你或手機的資料。</string>
     <string name="actualizacion_version_actual">已安裝版本：%1$s</string>
     <string name="actualizacion_buscar">立即檢查</string>
     <string name="actualizacion_buscando">檢查中…</string>
@@ -322,7 +322,8 @@
     <string name="actualizacion_datos_moviles">目前使用行動數據。</string>
     <string name="actualizacion_instalar">下載並安裝</string>
     <string name="actualizacion_luego">稍後</string>
-    <string name="actualizacion_saltar">略過此版本</string>
+    <string name="actualizacion_no_avisar">不再提醒</string>
+    <string name="actualizacion_no_avisar_hecho">開啟時不再提醒。可在「更新」重新開啟。</string>
     <string name="actualizacion_permiso_titulo">允許安裝應用程式</string>
     <string name="actualizacion_permiso">要安裝更新，Android 需要你允許 NFSMW 安裝應用程式。設定畫面即將開啟：開啟後再回來。</string>
     <string name="actualizacion_abrir_ajustes">開啟設定</string>

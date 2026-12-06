@@ -311,7 +311,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">アップデート</string>
     <string name="actualizaciones_auto">起動時にアップデートを確認</string>
-    <string name="actualizaciones_auto_resumen">ランチャーを開いたとき（最大で3時間に1回）、新しいバージョンがあるかGitHubに問い合わせます。問い合わせるのはそれだけで、あなたや端末の情報は送信しません。</string>
+    <string name="actualizaciones_auto_resumen">ランチャーを開くたびに、新しいバージョンがあるかGitHubに問い合わせます。問い合わせるのはそれだけで、あなたや端末の情報は送信しません。</string>
     <string name="actualizacion_version_actual">インストール済みのバージョン: %1$s</string>
     <string name="actualizacion_buscar">今すぐ確認</string>
     <string name="actualizacion_buscando">確認中…</string>
@@ -322,7 +322,8 @@
     <string name="actualizacion_datos_moviles">モバイルデータ通信を使用中です。</string>
     <string name="actualizacion_instalar">ダウンロードしてインストール</string>
     <string name="actualizacion_luego">後で</string>
-    <string name="actualizacion_saltar">このバージョンをスキップ</string>
+    <string name="actualizacion_no_avisar">今後は通知しない</string>
+    <string name="actualizacion_no_avisar_hecho">起動時に通知しません。「アップデート」で元に戻せます。</string>
     <string name="actualizacion_permiso_titulo">アプリのインストールを許可</string>
     <string name="actualizacion_permiso">アップデートをインストールするには、NFSMWにアプリのインストールを許可する必要があります。設定画面が開くので、オンにしてから戻ってください。</string>
     <string name="actualizacion_abrir_ajustes">設定を開く</string>

@@ -311,7 +311,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">Aktualizacje</string>
     <string name="actualizaciones_auto">Sprawdzaj aktualizacje przy starcie</string>
-    <string name="actualizaciones_auto_resumen">Po otwarciu launchera (najwyżej co 3 godziny) pyta GitHub, czy jest nowsza wersja. Tylko o to: nic o tobie ani o telefonie nie jest wysyłane.</string>
+    <string name="actualizaciones_auto_resumen">Po otwarciu launchera pyta GitHub, czy jest nowsza wersja. Tylko o to: nic o tobie ani o telefonie nie jest wysyłane.</string>
     <string name="actualizacion_version_actual">Zainstalowana wersja: %1$s</string>
     <string name="actualizacion_buscar">Sprawdź teraz</string>
     <string name="actualizacion_buscando">Sprawdzanie…</string>
@@ -322,7 +322,8 @@
     <string name="actualizacion_datos_moviles">Korzystasz z danych mobilnych.</string>
     <string name="actualizacion_instalar">Pobierz i zainstaluj</string>
     <string name="actualizacion_luego">Później</string>
-    <string name="actualizacion_saltar">Pomiń tę wersję</string>
+    <string name="actualizacion_no_avisar">Nie przypominaj więcej</string>
+    <string name="actualizacion_no_avisar_hecho">Bez powiadomień przy starcie. Włącz ponownie w Aktualizacje.</string>
     <string name="actualizacion_permiso_titulo">Zezwól na instalowanie aplikacji</string>
     <string name="actualizacion_permiso">Aby zainstalować aktualizację, Android wymaga, abyś zezwolił NFSMW na instalowanie aplikacji. Teraz otworzy się to ustawienie: włącz je i wróć.</string>
     <string name="actualizacion_abrir_ajustes">Otwórz ustawienia</string>

@@ -306,7 +306,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">Actualizaciones</string>
     <string name="actualizaciones_auto">Buscar actualizaciones al abrir</string>
-    <string name="actualizaciones_auto_resumen">Al abrir el lanzador (como mucho cada 3 horas), pregunta a GitHub si hay una versión nueva. Solo se pide eso: no se envía nada tuyo ni de tu móvil.</string>
+    <string name="actualizaciones_auto_resumen">Al abrir el lanzador, pregunta a GitHub si hay una versión nueva. Solo se pide eso: no se envía nada tuyo ni de tu móvil.</string>
     <string name="actualizacion_version_actual">Versión instalada: %1$s</string>
     <string name="actualizacion_buscar">Buscar ahora</string>
     <string name="actualizacion_buscando">Buscando…</string>
@@ -317,7 +317,8 @@
     <string name="actualizacion_datos_moviles">Estás con datos móviles.</string>
     <string name="actualizacion_instalar">Descargar e instalar</string>
     <string name="actualizacion_luego">Más tarde</string>
-    <string name="actualizacion_saltar">Saltar esta versión</string>
+    <string name="actualizacion_no_avisar">No volver a avisar</string>
+    <string name="actualizacion_no_avisar_hecho">Ya no se avisará al abrir. Actívalo de nuevo en Actualizaciones.</string>
     <string name="actualizacion_permiso_titulo">Permitir instalar apps</string>
     <string name="actualizacion_permiso">Para instalar la actualización, Android necesita que permitas a NFSMW instalar apps. Ahora se abre ese ajuste: actívalo y vuelve.</string>
     <string name="actualizacion_abrir_ajustes">Abrir ajustes</string>

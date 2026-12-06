@@ -311,7 +311,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">Mises à jour</string>
     <string name="actualizaciones_auto">Rechercher les mises à jour au démarrage</string>
-    <string name="actualizaciones_auto_resumen">À l\'ouverture du lanceur (au plus toutes les 3 heures), demande à GitHub s\'il existe une version plus récente. Seule cette demande est faite : rien sur toi ou ton téléphone n\'est envoyé.</string>
+    <string name="actualizaciones_auto_resumen">À l\'ouverture du lanceur, demande à GitHub s\'il existe une version plus récente. Seule cette demande est faite : rien sur toi ou ton téléphone n\'est envoyé.</string>
     <string name="actualizacion_version_actual">Version installée : %1$s</string>
     <string name="actualizacion_buscar">Rechercher maintenant</string>
     <string name="actualizacion_buscando">Recherche…</string>
@@ -322,7 +322,8 @@
     <string name="actualizacion_datos_moviles">Tu utilises les données mobiles.</string>
     <string name="actualizacion_instalar">Télécharger et installer</string>
     <string name="actualizacion_luego">Plus tard</string>
-    <string name="actualizacion_saltar">Ignorer cette version</string>
+    <string name="actualizacion_no_avisar">Ne plus me prévenir</string>
+    <string name="actualizacion_no_avisar_hecho">Plus d\'avis au démarrage. À réactiver dans Mises à jour.</string>
     <string name="actualizacion_permiso_titulo">Autoriser l\'installation d\'applis</string>
     <string name="actualizacion_permiso">Pour installer la mise à jour, Android a besoin que tu autorises NFSMW à installer des applis. Le réglage s\'ouvre maintenant : active-le et reviens.</string>
     <string name="actualizacion_abrir_ajustes">Ouvrir les réglages</string>

@@ -311,7 +311,7 @@
     <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
     <string name="seccion_actualizaciones">Updates</string>
     <string name="actualizaciones_auto">Beim Start nach Updates suchen</string>
-    <string name="actualizaciones_auto_resumen">Beim Öffnen des Launchers (höchstens alle 3 Stunden) wird GitHub gefragt, ob es eine neuere Version gibt. Nur das wird abgefragt: Es werden keine Daten über dich oder dein Handy gesendet.</string>
+    <string name="actualizaciones_auto_resumen">Beim Öffnen des Launchers wird GitHub gefragt, ob es eine neuere Version gibt. Nur das wird abgefragt: Es werden keine Daten über dich oder dein Handy gesendet.</string>
     <string name="actualizacion_version_actual">Installierte Version: %1$s</string>
     <string name="actualizacion_buscar">Jetzt suchen</string>
     <string name="actualizacion_buscando">Suche…</string>
@@ -322,7 +322,8 @@
     <string name="actualizacion_datos_moviles">Du nutzt mobile Daten.</string>
     <string name="actualizacion_instalar">Herunterladen und installieren</string>
     <string name="actualizacion_luego">Später</string>
-    <string name="actualizacion_saltar">Diese Version überspringen</string>
+    <string name="actualizacion_no_avisar">Nicht mehr erinnern</string>
+    <string name="actualizacion_no_avisar_hecho">Kein Update-Hinweis mehr beim Start. Wieder an unter Updates.</string>
     <string name="actualizacion_permiso_titulo">Installieren von Apps erlauben</string>
     <string name="actualizacion_permiso">Um das Update zu installieren, musst du NFSMW erlauben, Apps zu installieren. Die Einstellung öffnet sich jetzt: Schalte sie ein und komm zurück.</string>
     <string name="actualizacion_abrir_ajustes">Einstellungen öffnen</string>

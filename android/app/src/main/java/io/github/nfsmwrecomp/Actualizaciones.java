@@ -188,6 +188,9 @@ final class Actualizaciones {
     /** El Markdown de las notas, legible como texto llano. */
     static String textoNotas(String md) {
         String t = md.replace("\r", "")
+                // Saltos de linea dentro de un parrafo o de un punto (como los junta GitHub):
+                // no antes de una linea en blanco, un punto nuevo o un titulo.
+                .replaceAll("(?<=\\S)\n[ \t]*(?![-*+]\\s|#|\\d+\\.\\s)(?=\\S)", " ")
                 .replaceAll("(?m)^#{1,6}\\s*", "")
                 .replaceAll("(?m)^(\\s*)[-*]\\s+", "$1• ")
                 .replace("**", "")
