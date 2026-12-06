@@ -307,4 +307,29 @@
     <string name="partidas_exportadas_en">Esportati: %1$d file (%2$s) in %3$s.</string>
     <string name="iso_descartadas">%1$d .iso di altri giochi o di altre edizioni non vengono mostrati.</string>
     <string name="iso_incompleta_corta">Incompleta: mancano %1$s</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">Aggiornamenti</string>
+    <string name="actualizaciones_auto">Cerca aggiornamenti all\'avvio</string>
+    <string name="actualizaciones_auto_resumen">All\'apertura del launcher (al massimo ogni 3 ore), chiede a GitHub se c\'è una versione più recente. Viene chiesto solo questo: non viene inviato nulla su di te o sul tuo telefono.</string>
+    <string name="actualizacion_version_actual">Versione installata: %1$s</string>
+    <string name="actualizacion_buscar">Cerca ora</string>
+    <string name="actualizacion_buscando">Ricerca…</string>
+    <string name="actualizacion_al_dia">Hai l\'ultima versione (%1$s).</string>
+    <string name="actualizacion_error">Impossibile raggiungere GitHub. Controlla la connessione.</string>
+    <string name="actualizacion_nueva_titulo">Versione %1$s disponibile</string>
+    <string name="actualizacion_nueva_detalle">Hai la %1$s. Il download è di %2$s.</string>
+    <string name="actualizacion_datos_moviles">Stai usando i dati mobili.</string>
+    <string name="actualizacion_instalar">Scarica e installa</string>
+    <string name="actualizacion_luego">Più tardi</string>
+    <string name="actualizacion_saltar">Salta questa versione</string>
+    <string name="actualizacion_permiso_titulo">Consenti l\'installazione di app</string>
+    <string name="actualizacion_permiso">Per installare l\'aggiornamento, Android ha bisogno che tu consenta a NFSMW di installare app. Ora si apre l\'impostazione: attivala e torna qui.</string>
+    <string name="actualizacion_abrir_ajustes">Apri impostazioni</string>
+    <string name="actualizacion_descargando">Download della %1$s</string>
+    <string name="actualizacion_progreso">%1$s di %2$s</string>
+    <string name="actualizacion_fallo_descarga">Il download non è riuscito (%1$s).</string>
+    <string name="actualizacion_cancelada">Aggiornamento annullato.</string>
+    <string name="actualizacion_firma">Android non può installare questo aggiornamento sopra la tua copia: è firmato con una chiave diversa. Esporta i salvataggi, disinstalla l\'app e installa l\'APK da GitHub.</string>
+    <string name="actualizacion_fallo_instalar">Android non è riuscito a installare l\'aggiornamento (%1$s).</string>
 </resources>

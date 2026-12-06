@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
@@ -17,11 +18,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -39,6 +42,7 @@ import android.view.InputDevice;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
@@ -51,10 +55,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
+
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.radiobutton.MaterialRadioButton;
 import com.google.android.material.slider.LabelFormatter;
 import com.google.android.material.slider.Slider;
@@ -65,6 +72,7 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -193,6 +201,15 @@ public class SetupActivity extends AppCompatActivity {
     private boolean gamertagEscritoValido = true;
     private boolean comprobandoParaJugar;
     private int comprobaciones;
+    // Versiones nuevas en GitHub (Actualizaciones): la consulta y la descarga, en su hilo.
+    // Al abrir, como mucho una consulta cada BUSCAR_CADA_MS. pendienteDePermiso: la que se
+    // instala al volver de dar permiso para instalar apps.
+    private static final long BUSCAR_CADA_MS = 3 * 60 * 60 * 1000L;
+    private final ExecutorService descargas = Executors.newSingleThreadExecutor();
+    private volatile boolean descargaCancelada;
+    private Actualizaciones.Version pendienteDePermiso;
+    private TextView textoActualizacion;
+    private MaterialButton botonBuscarActualizacion;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -219,6 +236,16 @@ public class SetupActivity extends AppCompatActivity {
         // Una ISO elegida con una version anterior de la app: aun sin mirar.
         mirarIso();
         bancoDePruebas(getIntent());
+        if (savedInstanceState == null) {
+            resultadoInstalacion(getIntent());
+            buscarActualizacion(false);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        resultadoInstalacion(intent);
     }
 
     @Override
@@ -274,6 +301,14 @@ public class SetupActivity extends AppCompatActivity {
         programarComprobacion();
         hiloPrincipal.removeCallbacks(renovarReserva);
         hiloPrincipal.postDelayed(renovarReserva, RENOVAR_MS);
+        // De vuelta de los ajustes de instalar apps: si ya hay permiso, a por ella.
+        if (pendienteDePermiso != null) {
+            Actualizaciones.Version v = pendienteDePermiso;
+            pendienteDePermiso = null;
+            if (getPackageManager().canRequestPackageInstalls()) {
+                descargarActualizacion(v);
+            }
+        }
     }
 
     @Override
@@ -289,6 +324,9 @@ public class SetupActivity extends AppCompatActivity {
                 .unregisterOnSharedPreferenceChangeListener(cambioAnfitrion);
         hiloPrincipal.removeCallbacksAndMessages(null);
         red.shutdownNow();
+        // Una descarga a medias se tira (su sesion del instalador tambien).
+        descargaCancelada = true;
+        descargas.shutdownNow();
         // Una copia a medias si que se termina: no se corta un .zip ni se dejan las partidas sin poner.
         archivos.shutdown();
         super.onDestroy();
@@ -403,7 +441,8 @@ public class SetupActivity extends AppCompatActivity {
                 MotorNativo.ACTIVO ? tarjetaServidorLan() : null);
         paneles[S_CONTROLES] = panel(tarjetaControles());
         paneles[S_IDIOMA] = panel(tarjetaIdioma());
-        paneles[S_OTRAS] = panel(soloNativo(tarjetaSonido()), tarjetaRendimiento());
+        paneles[S_OTRAS] = panel(soloNativo(tarjetaSonido()), tarjetaRendimiento(),
+                Actualizaciones.disponible() ? tarjetaActualizaciones() : null);
         paneles[S_AVANZADO] = panel(tarjetaAvanzado());
         for (View p : paneles) {
             contenido.addView(p);
@@ -1270,6 +1309,245 @@ public class SetupActivity extends AppCompatActivity {
             filaDriver,
             filaTurbo
         );
+    }
+
+    /** Actualizaciones: buscarlas al abrir, o ahora, en las releases de GitHub. */
+    private View tarjetaActualizaciones() {
+        textoActualizacion = resumen(0);
+        textoActualizacion.setText(getString(R.string.actualizacion_version_actual, BuildConfig.VERSION_NAME));
+        textoActualizacion.setPadding(0, dp(12), 0, dp(8));
+
+        botonBuscarActualizacion = new MaterialButton(this);
+        botonBuscarActualizacion.setText(R.string.actualizacion_buscar);
+        estilarBotonSecundario(botonBuscarActualizacion);
+        botonBuscarActualizacion.setOnClickListener(v -> buscarActualizacion(true));
+
+        return tarjeta(
+            seccion(R.string.seccion_actualizaciones),
+            interruptor(R.string.actualizaciones_auto, R.string.actualizaciones_auto_resumen,
+                    ajustes.buscarActualizaciones(), ajustes::buscarActualizaciones),
+            textoActualizacion,
+            botonBuscarActualizacion
+        );
+    }
+
+    /**
+     * Pregunta a GitHub por la ultima version. Al abrir (aMano = false) solo si esta
+     * activado, como mucho cada BUSCAR_CADA_MS, sin decir nada si no hay nueva o no hay
+     * red, y sin ofrecer la que se salto. A mano, siempre, y dice lo que paso.
+     */
+    private void buscarActualizacion(boolean aMano) {
+        if (!Actualizaciones.disponible()) {
+            return;
+        }
+        if (!aMano) {
+            long ahora = System.currentTimeMillis();
+            if (!ajustes.buscarActualizaciones()
+                    || Math.abs(ahora - ajustes.ultimaBusquedaActualizaciones()) < BUSCAR_CADA_MS) {
+                return;
+            }
+            ajustes.ultimaBusquedaActualizaciones(ahora);
+        } else {
+            textoActualizacion.setText(R.string.actualizacion_buscando);
+            botonBuscarActualizacion.setEnabled(false);
+        }
+        descargas.execute(() -> {
+            Actualizaciones.Version encontrada = null;
+            boolean fallo = false;
+            try {
+                encontrada = Actualizaciones.ultima();
+            } catch (IOException e) {
+                fallo = true;
+            }
+            Actualizaciones.Version v = encontrada;
+            boolean sinRed = fallo;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                botonBuscarActualizacion.setEnabled(true);
+                if (sinRed) {
+                    if (aMano) textoActualizacion.setText(R.string.actualizacion_error);
+                    return;
+                }
+                if (v == null || !v.esNueva()) {
+                    if (aMano) {
+                        textoActualizacion.setText(getString(R.string.actualizacion_al_dia, BuildConfig.VERSION_NAME));
+                    }
+                    return;
+                }
+                textoActualizacion.setText(getString(R.string.actualizacion_nueva_titulo, v.version));
+                if (aMano || !v.version.equals(ajustes.versionSaltada())) {
+                    ofrecerActualizacion(v);
+                }
+            });
+        });
+    }
+
+    /** La version nueva, con sus notas: instalarla, luego, o saltarla. */
+    private void ofrecerActualizacion(Actualizaciones.Version v) {
+        StringBuilder texto = new StringBuilder(getString(R.string.actualizacion_nueva_detalle,
+                BuildConfig.VERSION_NAME, Formatter.formatShortFileSize(this, v.tamano)));
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null && cm.isActiveNetworkMetered()) {
+            texto.append('\n').append(getString(R.string.actualizacion_datos_moviles));
+        }
+        String notas = Actualizaciones.textoNotas(v.notas);
+        if (!notas.isEmpty()) {
+            texto.append("\n\n").append(notas);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.actualizacion_nueva_titulo, v.version))
+                .setMessage(texto)
+                .setPositiveButton(R.string.actualizacion_instalar, (d, w) -> instalarActualizacion(v))
+                .setNegativeButton(R.string.actualizacion_luego, null)
+                .setNeutralButton(R.string.actualizacion_saltar, (d, w) -> ajustes.versionSaltada(v.version))
+                .show();
+    }
+
+    /** Antes de bajar 120 MB: que Android deje a esta app instalar apps. */
+    private void instalarActualizacion(Actualizaciones.Version v) {
+        if (getPackageManager().canRequestPackageInstalls()) {
+            descargarActualizacion(v);
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.actualizacion_permiso_titulo)
+                .setMessage(R.string.actualizacion_permiso)
+                .setPositiveButton(R.string.actualizacion_abrir_ajustes, (d, w) -> {
+                    pendienteDePermiso = v;
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException e) {
+                        // Sin esa pantalla, el instalador pregunta por su cuenta.
+                        pendienteDePermiso = null;
+                        descargarActualizacion(v);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Baja el APK al instalador con una barra de progreso; Android pide confirmar al acabar. */
+    private void descargarActualizacion(Actualizaciones.Version v) {
+        LinearProgressIndicator barra = new LinearProgressIndicator(this);
+        barra.setMax(1000);
+        barra.setIndeterminate(v.tamano <= 0);
+        TextView progreso = resumen(0);
+        progreso.setPadding(0, dp(12), 0, 0);
+        LinearLayout caja = new LinearLayout(this);
+        caja.setOrientation(LinearLayout.VERTICAL);
+        caja.setPadding(dp(24), dp(16), dp(24), 0);
+        caja.addView(barra);
+        caja.addView(progreso);
+
+        descargaCancelada = false;
+        AlertDialog dialogo = new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.actualizacion_descargando, v.version))
+                .setView(caja)
+                .setCancelable(false)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> descargaCancelada = true)
+                .show();
+        // Que el movil no se apague a mitad de descarga.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        Context app = getApplicationContext();
+        descargas.execute(() -> {
+            String error = null;
+            try {
+                Actualizaciones.instalar(app, v, new Actualizaciones.Progreso() {
+                    private long ultimo;
+
+                    @Override public void avance(long hecho, long total) {
+                        long ahora = SystemClock.uptimeMillis();
+                        if (ahora - ultimo < 200 && hecho != total) return;
+                        ultimo = ahora;
+                        runOnUiThread(() -> {
+                            if (total > 0 && !barra.isIndeterminate()) {
+                                barra.setProgress((int) (hecho * 1000 / total));
+                            }
+                            progreso.setText(getString(R.string.actualizacion_progreso,
+                                    Formatter.formatShortFileSize(app, hecho),
+                                    Formatter.formatShortFileSize(app, Math.max(total, hecho))));
+                        });
+                    }
+
+                    @Override public boolean cancelado() {
+                        return descargaCancelada;
+                    }
+                });
+            } catch (InterruptedIOException e) {
+                // Cancelada: no hay nada que contar.
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            }
+            String fallo = error;
+            runOnUiThread(() -> {
+                if (isDestroyed()) {
+                    return;
+                }
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                if (dialogo.isShowing()) {
+                    dialogo.dismiss();
+                }
+                if (fallo != null && !descargaCancelada) {
+                    new MaterialAlertDialogBuilder(this)
+                            .setTitle(getString(R.string.actualizacion_nueva_titulo, v.version))
+                            .setMessage(getString(R.string.actualizacion_fallo_descarga, fallo))
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                }
+            });
+        });
+    }
+
+    /** Lo que contesta el instalador de Android (Actualizaciones.instalar). */
+    @SuppressWarnings("deprecation")
+    private void resultadoInstalacion(Intent in) {
+        if (in == null || !Actualizaciones.ACCION_RESULTADO.equals(in.getAction())) {
+            return;
+        }
+        int estado = in.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        switch (estado) {
+            case PackageInstaller.STATUS_PENDING_USER_ACTION: {
+                // La pantalla de Android que pide aceptar la actualizacion.
+                Intent confirmar = in.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirmar != null) {
+                    try {
+                        startActivity(confirmar);
+                    } catch (ActivityNotFoundException e) {
+                        mostrarFalloInstalacion(String.valueOf(e.getMessage()));
+                    }
+                }
+                break;
+            }
+            case PackageInstaller.STATUS_SUCCESS:
+                // Android ya esta cambiando la app: este proceso se cierra solo.
+                break;
+            case PackageInstaller.STATUS_FAILURE_ABORTED:
+                Toast.makeText(this, R.string.actualizacion_cancelada, Toast.LENGTH_SHORT).show();
+                break;
+            case PackageInstaller.STATUS_FAILURE_CONFLICT:
+                // Casi siempre, otra firma: la release no se compilo con la clave de esta copia.
+                new MaterialAlertDialogBuilder(this)
+                        .setMessage(R.string.actualizacion_firma)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+                break;
+            default: {
+                String m = in.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                mostrarFalloInstalacion(m != null ? m : String.valueOf(estado));
+                break;
+            }
+        }
+    }
+
+    private void mostrarFalloInstalacion(String detalle) {
+        new MaterialAlertDialogBuilder(this)
+                .setMessage(getString(R.string.actualizacion_fallo_instalar, detalle))
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     /** Avanzado: ya en su propia seccion, sin plegar. */

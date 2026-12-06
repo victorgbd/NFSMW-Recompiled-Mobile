@@ -302,4 +302,29 @@
     <string name="partidas_exportadas_en">Exportados: %1$d arquivos (%2$s) em %3$s.</string>
     <string name="iso_descartadas">%1$d .iso de outros jogos ou de outras edições não aparecem.</string>
     <string name="iso_incompleta_corta">Incompleta: faltam %1$s</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">Atualizações</string>
+    <string name="actualizaciones_auto">Procurar atualizações ao abrir</string>
+    <string name="actualizaciones_auto_resumen">Ao abrir o launcher (no máximo a cada 3 horas), pergunta ao GitHub se há uma versão mais nova. Só isso é pedido: nada sobre você ou seu celular é enviado.</string>
+    <string name="actualizacion_version_actual">Versão instalada: %1$s</string>
+    <string name="actualizacion_buscar">Procurar agora</string>
+    <string name="actualizacion_buscando">Procurando…</string>
+    <string name="actualizacion_al_dia">Você tem a versão mais recente (%1$s).</string>
+    <string name="actualizacion_error">Não foi possível acessar o GitHub. Verifique a conexão.</string>
+    <string name="actualizacion_nueva_titulo">Versão %1$s disponível</string>
+    <string name="actualizacion_nueva_detalle">Você tem a %1$s. O download tem %2$s.</string>
+    <string name="actualizacion_datos_moviles">Você está usando dados móveis.</string>
+    <string name="actualizacion_instalar">Baixar e instalar</string>
+    <string name="actualizacion_luego">Mais tarde</string>
+    <string name="actualizacion_saltar">Pular esta versão</string>
+    <string name="actualizacion_permiso_titulo">Permitir instalar apps</string>
+    <string name="actualizacion_permiso">Para instalar a atualização, o Android precisa que você permita ao NFSMW instalar apps. O ajuste abre agora: ative-o e volte.</string>
+    <string name="actualizacion_abrir_ajustes">Abrir ajustes</string>
+    <string name="actualizacion_descargando">Baixando a %1$s</string>
+    <string name="actualizacion_progreso">%1$s de %2$s</string>
+    <string name="actualizacion_fallo_descarga">O download falhou (%1$s).</string>
+    <string name="actualizacion_cancelada">Atualização cancelada.</string>
+    <string name="actualizacion_firma">O Android não pode instalar esta atualização por cima da sua cópia: ela é assinada com outra chave. Exporte seus jogos salvos, desinstale o app e instale o APK do GitHub.</string>
+    <string name="actualizacion_fallo_instalar">O Android não conseguiu instalar a atualização (%1$s).</string>
 </resources>

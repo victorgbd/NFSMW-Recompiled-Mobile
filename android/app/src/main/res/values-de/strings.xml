@@ -307,4 +307,29 @@
     <string name="partidas_exportadas_en">Exportiert: %1$d Dateien (%2$s) nach %3$s.</string>
     <string name="iso_descartadas">%1$d .iso von anderen Spielen oder Editionen werden nicht angezeigt.</string>
     <string name="iso_incompleta_corta">Unvollständig: %1$s fehlen</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">Updates</string>
+    <string name="actualizaciones_auto">Beim Start nach Updates suchen</string>
+    <string name="actualizaciones_auto_resumen">Beim Öffnen des Launchers (höchstens alle 3 Stunden) wird GitHub gefragt, ob es eine neuere Version gibt. Nur das wird abgefragt: Es werden keine Daten über dich oder dein Handy gesendet.</string>
+    <string name="actualizacion_version_actual">Installierte Version: %1$s</string>
+    <string name="actualizacion_buscar">Jetzt suchen</string>
+    <string name="actualizacion_buscando">Suche…</string>
+    <string name="actualizacion_al_dia">Du hast die neueste Version (%1$s).</string>
+    <string name="actualizacion_error">GitHub ist nicht erreichbar. Prüfe deine Verbindung.</string>
+    <string name="actualizacion_nueva_titulo">Version %1$s verfügbar</string>
+    <string name="actualizacion_nueva_detalle">Du hast %1$s. Der Download ist %2$s groß.</string>
+    <string name="actualizacion_datos_moviles">Du nutzt mobile Daten.</string>
+    <string name="actualizacion_instalar">Herunterladen und installieren</string>
+    <string name="actualizacion_luego">Später</string>
+    <string name="actualizacion_saltar">Diese Version überspringen</string>
+    <string name="actualizacion_permiso_titulo">Installieren von Apps erlauben</string>
+    <string name="actualizacion_permiso">Um das Update zu installieren, musst du NFSMW erlauben, Apps zu installieren. Die Einstellung öffnet sich jetzt: Schalte sie ein und komm zurück.</string>
+    <string name="actualizacion_abrir_ajustes">Einstellungen öffnen</string>
+    <string name="actualizacion_descargando">%1$s wird heruntergeladen</string>
+    <string name="actualizacion_progreso">%1$s von %2$s</string>
+    <string name="actualizacion_fallo_descarga">Der Download ist fehlgeschlagen (%1$s).</string>
+    <string name="actualizacion_cancelada">Update abgebrochen.</string>
+    <string name="actualizacion_firma">Android kann dieses Update nicht über deine Kopie installieren: Es ist mit einem anderen Schlüssel signiert. Exportiere deine Spielstände, deinstalliere die App und installiere das APK von GitHub.</string>
+    <string name="actualizacion_fallo_instalar">Android konnte das Update nicht installieren (%1$s).</string>
 </resources>

@@ -133,6 +133,18 @@ final class Ajustes {
     boolean turbo() { return p.getBoolean("turbo", false); }
     void turbo(boolean v) { p.edit().putBoolean("turbo", v).apply(); }
 
+    /**
+     * Actualizaciones (Actualizaciones.java): buscarlas en GitHub al abrir la app, cuando
+     * se busco la ultima vez (ms desde 1970) y la version que el usuario prefirio saltarse,
+     * que al abrir ya no se ofrece (buscando a mano, si).
+     */
+    boolean buscarActualizaciones() { return p.getBoolean("buscar_actualizaciones", true); }
+    void buscarActualizaciones(boolean v) { p.edit().putBoolean("buscar_actualizaciones", v).apply(); }
+    long ultimaBusquedaActualizaciones() { return p.getLong("ultima_busqueda_actualizaciones", 0); }
+    void ultimaBusquedaActualizaciones(long v) { p.edit().putLong("ultima_busqueda_actualizaciones", v).apply(); }
+    String versionSaltada() { return p.getString("version_saltada", ""); }
+    void versionSaltada(String v) { p.edit().putString("version_saltada", v).apply(); }
+
     int escala() { return p.getInt("escala", 1); }
     void escala(int v) { p.edit().putInt("escala", v).apply(); }
 

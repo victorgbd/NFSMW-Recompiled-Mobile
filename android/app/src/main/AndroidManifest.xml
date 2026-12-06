@@ -49,6 +49,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
+    <!-- Instalar las versiones nuevas de GitHub (Actualizaciones.java). Android pide
+         ademas que el usuario lo permita en sus ajustes, y confirmar cada una. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Es un juego: appCategory es lo que leen Android 12+ (modo de juego y
          panel de juegos) y los lanzadores; isGame, el indicador de antes, lo
          siguen mirando los lanzadores de juegos de algunos fabricantes. -->

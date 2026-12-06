@@ -102,8 +102,8 @@ android {
         // de nombres que necesita. Por debajo no hay Snapdragon que merezca la pena.
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.5.7"
+        versionCode = 17
+        versionName = "0.5.8"
 
         buildConfigField("boolean", "CON_JUEGO", conJuego.toString())
         // El motor de Xenos necesita Vulkan 1.1; el nativo tiene OpenGL ES de respaldo.
@@ -117,6 +117,13 @@ android {
         // El log del juego tambien en release, para diagnosticar un movil:
         //     gradlew assembleRelease -Pnfsmw.registro=true
         buildConfigField("boolean", "REGISTRO", ((findProperty("nfsmw.registro") as String?) == "true").toString())
+        // De donde salen las versiones nuevas (Actualizaciones.java): las releases de ese
+        // repositorio de GitHub. Solo en el APK de todas las ediciones, que es el que se
+        // publica alli: un APK de una edicion o del motor de Xenos no se cambia por ese.
+        // Otro repositorio, o ninguno:  -Pnfsmw.repo=dueno/nombre   -Pnfsmw.repo=
+        val repoActualizaciones = (findProperty("nfsmw.repo") as String?)
+            ?: if (carpetaEdiciones != null) "victorgbd/NFSMW-Recompiled-Mobile" else ""
+        buildConfigField("String", "REPO_ACTUALIZACIONES", "\"$repoActualizaciones\"")
 
         ndk {
             // Solo ARM64: el codigo generado, las rutas NEON y adrenotools.

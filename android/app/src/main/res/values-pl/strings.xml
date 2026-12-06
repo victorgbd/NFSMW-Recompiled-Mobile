@@ -307,4 +307,29 @@
     <string name="partidas_exportadas_en">Wyeksportowano plików: %1$d (%2$s) do %3$s.</string>
     <string name="iso_descartadas">Nie pokazano plików .iso z innych gier lub innych wydań: %1$d.</string>
     <string name="iso_incompleta_corta">Niekompletny: brakuje %1$s</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">Aktualizacje</string>
+    <string name="actualizaciones_auto">Sprawdzaj aktualizacje przy starcie</string>
+    <string name="actualizaciones_auto_resumen">Po otwarciu launchera (najwyżej co 3 godziny) pyta GitHub, czy jest nowsza wersja. Tylko o to: nic o tobie ani o telefonie nie jest wysyłane.</string>
+    <string name="actualizacion_version_actual">Zainstalowana wersja: %1$s</string>
+    <string name="actualizacion_buscar">Sprawdź teraz</string>
+    <string name="actualizacion_buscando">Sprawdzanie…</string>
+    <string name="actualizacion_al_dia">Masz najnowszą wersję (%1$s).</string>
+    <string name="actualizacion_error">Nie można połączyć się z GitHubem. Sprawdź połączenie.</string>
+    <string name="actualizacion_nueva_titulo">Dostępna wersja %1$s</string>
+    <string name="actualizacion_nueva_detalle">Masz wersję %1$s. Pobieranie ma %2$s.</string>
+    <string name="actualizacion_datos_moviles">Korzystasz z danych mobilnych.</string>
+    <string name="actualizacion_instalar">Pobierz i zainstaluj</string>
+    <string name="actualizacion_luego">Później</string>
+    <string name="actualizacion_saltar">Pomiń tę wersję</string>
+    <string name="actualizacion_permiso_titulo">Zezwól na instalowanie aplikacji</string>
+    <string name="actualizacion_permiso">Aby zainstalować aktualizację, Android wymaga, abyś zezwolił NFSMW na instalowanie aplikacji. Teraz otworzy się to ustawienie: włącz je i wróć.</string>
+    <string name="actualizacion_abrir_ajustes">Otwórz ustawienia</string>
+    <string name="actualizacion_descargando">Pobieranie wersji %1$s</string>
+    <string name="actualizacion_progreso">%1$s z %2$s</string>
+    <string name="actualizacion_fallo_descarga">Pobieranie nie powiodło się (%1$s).</string>
+    <string name="actualizacion_cancelada">Aktualizacja anulowana.</string>
+    <string name="actualizacion_firma">Android nie może zainstalować tej aktualizacji na twojej kopii: jest podpisana innym kluczem. Wyeksportuj zapisy gry, odinstaluj aplikację i zainstaluj APK z GitHuba.</string>
+    <string name="actualizacion_fallo_instalar">Android nie mógł zainstalować aktualizacji (%1$s).</string>
 </resources>

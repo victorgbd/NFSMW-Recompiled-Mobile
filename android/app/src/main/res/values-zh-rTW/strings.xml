@@ -307,4 +307,29 @@
     <string name="partidas_exportadas_en">已匯出：%1$d 個檔案（%2$s）到 %3$s。</string>
     <string name="iso_descartadas">其他遊戲或其他版本的 .iso（%1$d 個）不會顯示。</string>
     <string name="iso_incompleta_corta">不完整：少了 %1$s</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">更新</string>
+    <string name="actualizaciones_auto">啟動時檢查更新</string>
+    <string name="actualizaciones_auto_resumen">開啟啟動器時（最多每 3 小時一次）向 GitHub 查詢是否有新版本。只會查詢這件事，不會傳送任何關於你或手機的資料。</string>
+    <string name="actualizacion_version_actual">已安裝版本：%1$s</string>
+    <string name="actualizacion_buscar">立即檢查</string>
+    <string name="actualizacion_buscando">檢查中…</string>
+    <string name="actualizacion_al_dia">已是最新版本（%1$s）。</string>
+    <string name="actualizacion_error">無法連線到 GitHub，請檢查網路連線。</string>
+    <string name="actualizacion_nueva_titulo">有新版本 %1$s</string>
+    <string name="actualizacion_nueva_detalle">目前版本為 %1$s，下載大小為 %2$s。</string>
+    <string name="actualizacion_datos_moviles">目前使用行動數據。</string>
+    <string name="actualizacion_instalar">下載並安裝</string>
+    <string name="actualizacion_luego">稍後</string>
+    <string name="actualizacion_saltar">略過此版本</string>
+    <string name="actualizacion_permiso_titulo">允許安裝應用程式</string>
+    <string name="actualizacion_permiso">要安裝更新，Android 需要你允許 NFSMW 安裝應用程式。設定畫面即將開啟：開啟後再回來。</string>
+    <string name="actualizacion_abrir_ajustes">開啟設定</string>
+    <string name="actualizacion_descargando">正在下載 %1$s</string>
+    <string name="actualizacion_progreso">%1$s / %2$s</string>
+    <string name="actualizacion_fallo_descarga">下載失敗（%1$s）。</string>
+    <string name="actualizacion_cancelada">已取消更新。</string>
+    <string name="actualizacion_firma">此更新使用不同的金鑰簽署，無法覆蓋安裝在你目前的應用程式上。請匯出存檔、解除安裝應用程式，再安裝 GitHub 上的 APK。</string>
+    <string name="actualizacion_fallo_instalar">Android 無法安裝更新（%1$s）。</string>
 </resources>

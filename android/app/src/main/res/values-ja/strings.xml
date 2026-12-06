@@ -307,4 +307,29 @@
     <string name="partidas_exportadas_en">エクスポートしました：%1$d 個のファイル（%2$s）を %3$s に。</string>
     <string name="iso_descartadas">ほかのゲームやほかのエディションの .iso（%1$d 個）は表示していません。</string>
     <string name="iso_incompleta_corta">不完全：%1$s 不足</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">アップデート</string>
+    <string name="actualizaciones_auto">起動時にアップデートを確認</string>
+    <string name="actualizaciones_auto_resumen">ランチャーを開いたとき（最大で3時間に1回）、新しいバージョンがあるかGitHubに問い合わせます。問い合わせるのはそれだけで、あなたや端末の情報は送信しません。</string>
+    <string name="actualizacion_version_actual">インストール済みのバージョン: %1$s</string>
+    <string name="actualizacion_buscar">今すぐ確認</string>
+    <string name="actualizacion_buscando">確認中…</string>
+    <string name="actualizacion_al_dia">最新バージョンです（%1$s）。</string>
+    <string name="actualizacion_error">GitHubに接続できませんでした。接続を確認してください。</string>
+    <string name="actualizacion_nueva_titulo">バージョン %1$s が利用可能</string>
+    <string name="actualizacion_nueva_detalle">現在のバージョンは %1$s です。ダウンロードサイズは %2$s です。</string>
+    <string name="actualizacion_datos_moviles">モバイルデータ通信を使用中です。</string>
+    <string name="actualizacion_instalar">ダウンロードしてインストール</string>
+    <string name="actualizacion_luego">後で</string>
+    <string name="actualizacion_saltar">このバージョンをスキップ</string>
+    <string name="actualizacion_permiso_titulo">アプリのインストールを許可</string>
+    <string name="actualizacion_permiso">アップデートをインストールするには、NFSMWにアプリのインストールを許可する必要があります。設定画面が開くので、オンにしてから戻ってください。</string>
+    <string name="actualizacion_abrir_ajustes">設定を開く</string>
+    <string name="actualizacion_descargando">%1$s をダウンロード中</string>
+    <string name="actualizacion_progreso">%1$s / %2$s</string>
+    <string name="actualizacion_fallo_descarga">ダウンロードに失敗しました（%1$s）。</string>
+    <string name="actualizacion_cancelada">アップデートをキャンセルしました。</string>
+    <string name="actualizacion_firma">このアップデートは別のキーで署名されているため、今のアプリに上書きインストールできません。セーブデータをエクスポートし、アプリをアンインストールしてから、GitHubのAPKをインストールしてください。</string>
+    <string name="actualizacion_fallo_instalar">アップデートをインストールできませんでした（%1$s）。</string>
 </resources>

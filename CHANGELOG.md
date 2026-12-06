@@ -10,6 +10,18 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Añadido
 
+- **Actualizaciones desde GitHub** (0.5.8, Android, APK de todas las ediciones): tarjeta «Actualizaciones»
+  en Otras opciones. Al abrir el lanzador (como mucho cada 3 horas; se puede apagar) o con «Buscar
+  ahora», pregunta a la API de GitHub por la última release de `victorgbd/NFSMW-Recompiled-Mobile`
+  (etiqueta `vX.Y.Z`, APK `nfsmw-all-*.apk`) y, si es más nueva que la instalada, la ofrece con sus
+  notas, su tamaño y aviso si se está con datos móviles: instalar, más tarde o saltar esa versión
+  (al abrir ya no se ofrece; buscando a mano, sí). El APK se baja directamente a una sesión de
+  `PackageInstaller`, sin copia intermedia, y Android pide confirmación; antes, si hace falta, el
+  permiso de instalar apps (`REQUEST_INSTALL_PACKAGES`). Solo se instala encima si va firmada con
+  la misma clave (la de depuración del PC que compila las releases); si no, se explica qué hacer.
+  Solo lo lleva el APK que hace `apk_ediciones.py`; otro repositorio o ninguno:
+  `-Pnfsmw.repo=dueño/nombre` o `-Pnfsmw.repo=`. Código en `Actualizaciones.java`. Textos en los
+  10 idiomas. Compila; sin probar en el móvil.
 - **Generación de fotogramas de Lossless Scaling** (0.5.7, motor nativo, Android, solo Vulkan 1.3;
   experimental):
   opción «Generación de fotogramas» del lanzador (No, x2, x3, x4) y botón para elegir el

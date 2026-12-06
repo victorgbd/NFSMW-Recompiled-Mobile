@@ -307,4 +307,29 @@
     <string name="partidas_exportadas_en">내보냈습니다: 파일 %1$d개(%2$s), 위치 %3$s.</string>
     <string name="iso_descartadas">다른 게임이나 다른 에디션의 .iso %1$d개는 표시하지 않습니다.</string>
     <string name="iso_incompleta_corta">불완전: %1$s 부족</string>
+
+    <!-- Actualizaciones desde GitHub (Actualizaciones.java) -->
+    <string name="seccion_actualizaciones">업데이트</string>
+    <string name="actualizaciones_auto">시작할 때 업데이트 확인</string>
+    <string name="actualizaciones_auto_resumen">런처를 열 때(최대 3시간에 한 번) GitHub에 새 버전이 있는지 확인합니다. 요청하는 것은 그것뿐이며, 사용자나 휴대폰에 관한 정보는 보내지 않습니다.</string>
+    <string name="actualizacion_version_actual">설치된 버전: %1$s</string>
+    <string name="actualizacion_buscar">지금 확인</string>
+    <string name="actualizacion_buscando">확인 중…</string>
+    <string name="actualizacion_al_dia">최신 버전입니다(%1$s).</string>
+    <string name="actualizacion_error">GitHub에 연결할 수 없습니다. 연결을 확인하세요.</string>
+    <string name="actualizacion_nueva_titulo">버전 %1$s 사용 가능</string>
+    <string name="actualizacion_nueva_detalle">현재 버전은 %1$s입니다. 다운로드 크기는 %2$s입니다.</string>
+    <string name="actualizacion_datos_moviles">모바일 데이터를 사용 중입니다.</string>
+    <string name="actualizacion_instalar">다운로드 및 설치</string>
+    <string name="actualizacion_luego">나중에</string>
+    <string name="actualizacion_saltar">이 버전 건너뛰기</string>
+    <string name="actualizacion_permiso_titulo">앱 설치 허용</string>
+    <string name="actualizacion_permiso">업데이트를 설치하려면 NFSMW가 앱을 설치하도록 허용해야 합니다. 지금 설정이 열리면 켜고 돌아오세요.</string>
+    <string name="actualizacion_abrir_ajustes">설정 열기</string>
+    <string name="actualizacion_descargando">%1$s 다운로드 중</string>
+    <string name="actualizacion_progreso">%1$s / %2$s</string>
+    <string name="actualizacion_fallo_descarga">다운로드에 실패했습니다(%1$s).</string>
+    <string name="actualizacion_cancelada">업데이트가 취소되었습니다.</string>
+    <string name="actualizacion_firma">이 업데이트는 다른 키로 서명되어 있어 현재 앱 위에 설치할 수 없습니다. 저장 데이터를 내보내고 앱을 제거한 다음 GitHub의 APK를 설치하세요.</string>
+    <string name="actualizacion_fallo_instalar">업데이트를 설치하지 못했습니다(%1$s).</string>
 </resources>
