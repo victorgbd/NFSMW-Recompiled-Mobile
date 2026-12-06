@@ -332,4 +332,15 @@
     <string name="actualizacion_cancelada">已取消更新。</string>
     <string name="actualizacion_firma">此更新使用不同的金鑰簽署，無法覆蓋安裝在你目前的應用程式上。請匯出存檔、解除安裝應用程式，再安裝 GitHub 上的 APK。</string>
     <string name="actualizacion_fallo_instalar">Android 無法安裝更新（%1$s）。</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL 西班牙</string>
+    <string name="edicion_nombre_usa">北美</string>
+    <string name="edicion_nombre_jpn">日本</string>
+    <string name="edicion_nombre_pal_de">PAL 德國</string>
+    <string name="edicion_nombre_pal_it">PAL 義大利</string>
+    <string name="edicion_nombre_pal_fr">PAL 法國</string>
+    <string name="edicion_nombre_pal_en">PAL 英國</string>
+    <string name="edicion_nombre_pal_pl">PAL 波蘭（玩家翻譯）</string>
+    <string name="edicion_nombre_kor">韓國</string>
+    <string name="edicion_nombre_cht">亞洲（繁體中文）</string>
 </resources>

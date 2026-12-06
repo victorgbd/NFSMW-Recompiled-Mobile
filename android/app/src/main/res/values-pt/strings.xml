@@ -327,4 +327,15 @@
     <string name="actualizacion_cancelada">Atualização cancelada.</string>
     <string name="actualizacion_firma">O Android não pode instalar esta atualização por cima da sua cópia: ela é assinada com outra chave. Exporte seus jogos salvos, desinstale o app e instale o APK do GitHub.</string>
     <string name="actualizacion_fallo_instalar">O Android não conseguiu instalar a atualização (%1$s).</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL Espanha</string>
+    <string name="edicion_nombre_usa">EUA</string>
+    <string name="edicion_nombre_jpn">Japão</string>
+    <string name="edicion_nombre_pal_de">PAL Alemanha</string>
+    <string name="edicion_nombre_pal_it">PAL Itália</string>
+    <string name="edicion_nombre_pal_fr">PAL França</string>
+    <string name="edicion_nombre_pal_en">PAL Reino Unido</string>
+    <string name="edicion_nombre_pal_pl">PAL Polônia (fãs)</string>
+    <string name="edicion_nombre_kor">Coreia</string>
+    <string name="edicion_nombre_cht">Ásia (chinês tradicional)</string>
 </resources>

@@ -1,5 +1,7 @@
 package io.github.nfsmwrecomp;
 
+import android.content.Context;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,6 +49,29 @@ final class Ediciones {
             pais = Integer.parseInt(c[4]);
             libreria = c[5];
             shaders = c[6];
+        }
+
+        /**
+         * El nombre en el idioma del sistema (values-*: edicion_nombre_<id>).
+         * El de la tabla (el de tools/ediciones/ediciones.json, en espanol)
+         * queda para una edicion que no este en los strings.
+         */
+        String nombre(Context ctx) {
+            int r;
+            switch (id) {
+                case "pal_es": r = R.string.edicion_nombre_pal_es; break;
+                case "usa": r = R.string.edicion_nombre_usa; break;
+                case "jpn": r = R.string.edicion_nombre_jpn; break;
+                case "pal_de": r = R.string.edicion_nombre_pal_de; break;
+                case "pal_it": r = R.string.edicion_nombre_pal_it; break;
+                case "pal_fr": r = R.string.edicion_nombre_pal_fr; break;
+                case "pal_en": r = R.string.edicion_nombre_pal_en; break;
+                case "pal_pl": r = R.string.edicion_nombre_pal_pl; break;
+                case "kor": r = R.string.edicion_nombre_kor; break;
+                case "cht": r = R.string.edicion_nombre_cht; break;
+                default: return nombre;
+            }
+            return ctx.getString(r);
         }
     }
 
@@ -109,14 +134,14 @@ final class Ediciones {
         return principal();
     }
 
-    /** "PAL España / USA / Japón", para los textos. */
-    static String nombres() {
+    /** "PAL Spain / USA / Japan", para los textos, en el idioma del sistema. */
+    static String nombres(Context ctx) {
         StringBuilder s = new StringBuilder();
         for (Edicion e : TODAS) {
             if (s.length() > 0) {
                 s.append(" / ");
             }
-            s.append(e.nombre);
+            s.append(e.nombre(ctx));
         }
         return s.toString();
     }

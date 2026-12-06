@@ -356,4 +356,15 @@
     <string name="actualizacion_cancelada">Update cancelled.</string>
     <string name="actualizacion_firma">Android cannot install this update over your copy: it is signed with a different key. Export your saved games, uninstall the app and install the APK from GitHub.</string>
     <string name="actualizacion_fallo_instalar">Android could not install the update (%1$s).</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL Spain</string>
+    <string name="edicion_nombre_usa">USA</string>
+    <string name="edicion_nombre_jpn">Japan</string>
+    <string name="edicion_nombre_pal_de">PAL Germany</string>
+    <string name="edicion_nombre_pal_it">PAL Italy</string>
+    <string name="edicion_nombre_pal_fr">PAL France</string>
+    <string name="edicion_nombre_pal_en">PAL UK</string>
+    <string name="edicion_nombre_pal_pl">PAL Poland (fan)</string>
+    <string name="edicion_nombre_kor">Korea</string>
+    <string name="edicion_nombre_cht">Asia (Traditional Chinese)</string>
 </resources>

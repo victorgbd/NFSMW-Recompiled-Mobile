@@ -761,6 +761,11 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Arreglado
 
+- **Los nombres de las ediciones salían en español en todos los idiomas** (Android, lanzador):
+  «PAL España», «Japón», «PAL Reino Unido»... venían tal cual de `tools/ediciones/ediciones.json`.
+  Ahora cada edición tiene su nombre en los 10 idiomas (`edicion_nombre_<id>` en `values-*`,
+  `Ediciones.Edicion.nombre(Context)`); una edición que no esté en los strings sigue usando el de
+  la tabla.
 - **El juego se cerraba al poco de la primera cinemática de la carrera** (0.5.5, PR #4 de
   Kayo-b; SIGSEGV en
   `sub_8237FE58`, el hilo del juego, a los ~15 s de empezar la del inicio del modo carrera; en

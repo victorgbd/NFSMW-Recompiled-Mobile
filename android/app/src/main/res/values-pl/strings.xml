@@ -332,4 +332,15 @@
     <string name="actualizacion_cancelada">Aktualizacja anulowana.</string>
     <string name="actualizacion_firma">Android nie może zainstalować tej aktualizacji na twojej kopii: jest podpisana innym kluczem. Wyeksportuj zapisy gry, odinstaluj aplikację i zainstaluj APK z GitHuba.</string>
     <string name="actualizacion_fallo_instalar">Android nie mógł zainstalować aktualizacji (%1$s).</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL Hiszpania</string>
+    <string name="edicion_nombre_usa">USA</string>
+    <string name="edicion_nombre_jpn">Japonia</string>
+    <string name="edicion_nombre_pal_de">PAL Niemcy</string>
+    <string name="edicion_nombre_pal_it">PAL Włochy</string>
+    <string name="edicion_nombre_pal_fr">PAL Francja</string>
+    <string name="edicion_nombre_pal_en">PAL Wielka Brytania</string>
+    <string name="edicion_nombre_pal_pl">PAL Polska (fanowska)</string>
+    <string name="edicion_nombre_kor">Korea</string>
+    <string name="edicion_nombre_cht">Azja (chiński tradycyjny)</string>
 </resources>

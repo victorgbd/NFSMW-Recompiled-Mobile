@@ -332,4 +332,15 @@
     <string name="actualizacion_cancelada">업데이트가 취소되었습니다.</string>
     <string name="actualizacion_firma">이 업데이트는 다른 키로 서명되어 있어 현재 앱 위에 설치할 수 없습니다. 저장 데이터를 내보내고 앱을 제거한 다음 GitHub의 APK를 설치하세요.</string>
     <string name="actualizacion_fallo_instalar">업데이트를 설치하지 못했습니다(%1$s).</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL 스페인</string>
+    <string name="edicion_nombre_usa">북미</string>
+    <string name="edicion_nombre_jpn">일본</string>
+    <string name="edicion_nombre_pal_de">PAL 독일</string>
+    <string name="edicion_nombre_pal_it">PAL 이탈리아</string>
+    <string name="edicion_nombre_pal_fr">PAL 프랑스</string>
+    <string name="edicion_nombre_pal_en">PAL 영국</string>
+    <string name="edicion_nombre_pal_pl">PAL 폴란드(팬 번역)</string>
+    <string name="edicion_nombre_kor">한국</string>
+    <string name="edicion_nombre_cht">아시아(번체 중국어)</string>
 </resources>

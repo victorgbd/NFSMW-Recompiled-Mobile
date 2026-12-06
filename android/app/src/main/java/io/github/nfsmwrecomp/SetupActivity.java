@@ -705,7 +705,7 @@ public class SetupActivity extends AppCompatActivity {
                 .setNegativeButton(android.R.string.cancel, null);
         List<BuscadorIsos.Encontrada> isos = b.compatibles;
         if (isos.isEmpty()) {
-            String texto = getString(R.string.iso_ninguna_encontrada, Ediciones.nombres());
+            String texto = getString(R.string.iso_ninguna_encontrada, Ediciones.nombres(this));
             if (b.descartadas > 0) {
                 texto += "\n\n" + getString(R.string.iso_descartadas, b.descartadas);
             }
@@ -714,7 +714,7 @@ public class SetupActivity extends AppCompatActivity {
             CharSequence[] filas = new CharSequence[isos.size()];
             for (int i = 0; i < filas.length; i++) {
                 BuscadorIsos.Encontrada e = isos.get(i);
-                String fila = e.iso.getName() + "\n" + e.edicion.nombre + " · "
+                String fila = e.iso.getName() + "\n" + e.edicion.nombre(this) + " · "
                         + Formatter.formatShortFileSize(this, e.iso.length()) + " · "
                         + BuscadorIsos.carpetaVisible(e.iso);
                 if (e.info.faltan > 0) {
@@ -2444,7 +2444,7 @@ public class SetupActivity extends AppCompatActivity {
     private void refrescar() {
         String nombre = ajustes.nombreIso();
         textoIso.setText(ajustes.iso() == null
-                ? getString(R.string.sin_iso, Ediciones.nombres())
+                ? getString(R.string.sin_iso, Ediciones.nombres(this))
                 : getString(R.string.iso_elegida, nombre != null ? nombre : ajustes.iso()));
         // El APK lleva el codigo de una edicion del juego (o de varias, ver
         // Ediciones): se dice cual y, si el default.xex de la ISO elegida es
@@ -2464,13 +2464,13 @@ public class SetupActivity extends AppCompatActivity {
             Ediciones.Edicion deLaIso = Ediciones.deXex(xex);
             if (otraEdicion) {
                 texto = getString(Ediciones.varias() ? R.string.iso_edicion_no_incluida
-                        : R.string.iso_otra_edicion, Ediciones.nombres());
+                        : R.string.iso_otra_edicion, Ediciones.nombres(this));
             } else if (!Ediciones.varias()) {
-                texto = getString(R.string.edicion_apk, Ediciones.principal().nombre);
+                texto = getString(R.string.edicion_apk, Ediciones.principal().nombre(this));
             } else if (mirada && deLaIso != null) {
-                texto = getString(R.string.edicion_iso, deLaIso.nombre, Ediciones.nombres());
+                texto = getString(R.string.edicion_iso, deLaIso.nombre(this), Ediciones.nombres(this));
             } else {
-                texto = getString(R.string.ediciones_apk, Ediciones.nombres());
+                texto = getString(R.string.ediciones_apk, Ediciones.nombres(this));
             }
             if (MotorNativo.ACTIVO && !otraEdicion) {
                 texto += " " + getString(R.string.motor_nativo);

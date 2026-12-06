@@ -332,4 +332,15 @@
     <string name="actualizacion_cancelada">Update abgebrochen.</string>
     <string name="actualizacion_firma">Android kann dieses Update nicht über deine Kopie installieren: Es ist mit einem anderen Schlüssel signiert. Exportiere deine Spielstände, deinstalliere die App und installiere das APK von GitHub.</string>
     <string name="actualizacion_fallo_instalar">Android konnte das Update nicht installieren (%1$s).</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL Spanien</string>
+    <string name="edicion_nombre_usa">USA</string>
+    <string name="edicion_nombre_jpn">Japan</string>
+    <string name="edicion_nombre_pal_de">PAL Deutschland</string>
+    <string name="edicion_nombre_pal_it">PAL Italien</string>
+    <string name="edicion_nombre_pal_fr">PAL Frankreich</string>
+    <string name="edicion_nombre_pal_en">PAL Großbritannien</string>
+    <string name="edicion_nombre_pal_pl">PAL Polen (Fans)</string>
+    <string name="edicion_nombre_kor">Korea</string>
+    <string name="edicion_nombre_cht">Asien (traditionelles Chinesisch)</string>
 </resources>

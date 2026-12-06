@@ -332,4 +332,15 @@
     <string name="actualizacion_cancelada">アップデートをキャンセルしました。</string>
     <string name="actualizacion_firma">このアップデートは別のキーで署名されているため、今のアプリに上書きインストールできません。セーブデータをエクスポートし、アプリをアンインストールしてから、GitHubのAPKをインストールしてください。</string>
     <string name="actualizacion_fallo_instalar">アップデートをインストールできませんでした（%1$s）。</string>
+    <!-- Nombre de cada edicion del juego (Ediciones.Edicion.nombre(Context)). -->
+    <string name="edicion_nombre_pal_es">PAL スペイン</string>
+    <string name="edicion_nombre_usa">北米</string>
+    <string name="edicion_nombre_jpn">日本</string>
+    <string name="edicion_nombre_pal_de">PAL ドイツ</string>
+    <string name="edicion_nombre_pal_it">PAL イタリア</string>
+    <string name="edicion_nombre_pal_fr">PAL フランス</string>
+    <string name="edicion_nombre_pal_en">PAL イギリス</string>
+    <string name="edicion_nombre_pal_pl">PAL ポーランド（ファン翻訳）</string>
+    <string name="edicion_nombre_kor">韓国</string>
+    <string name="edicion_nombre_cht">アジア（繁体字中国語）</string>
 </resources>
