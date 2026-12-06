@@ -837,6 +837,18 @@ final class ServidorEa {
 
     private void gcre(Sesion ses, Map<String, String> f, List<byte[]> r) {
         String yo = ses.nombre();
+        // Tras una carrera el anfitrion crea su partida otra vez. Quien pidio
+        // unirse a la vieja mientras tanto (gjoi, ver alli) esta esperando: se
+        // viene a esta y tiene su respuesta cuando lleve la sesion de Xbox (gset).
+        List<Sesion> esperando = new ArrayList<>();
+        Partida vieja = ses.partida;
+        if (vieja != null && vieja.f.get("HOST").equals(yo)) {
+            esperando.addAll(vieja.esperando);
+            vieja.esperando.clear();
+        }
+        if (vieja != null) {
+            dejarPartida(ses);
+        }
         siguienteId++;
         Partida p = new Partida();
         p.f.put("IDENT", String.valueOf(siguienteId));
@@ -852,6 +864,14 @@ final class ServidorEa {
         p.f.put("SEED", String.valueOf(1 + AZAR.nextInt(Integer.MAX_VALUE - 1)));
         p.f.put("WHEN", ahoraUtc());
         p.jugadores.add(ses);
+        p.esperando.addAll(esperando);
+        if (!esperando.isEmpty()) {
+            List<String> nombres = new ArrayList<>();
+            for (Sesion e : esperando) {
+                nombres.add(e.nombre());
+            }
+            log("   gcre: " + String.join(", ", nombres) + " waiting to join game " + p.f.get("IDENT"));
+        }
         partidas.put(p.f.get("NAME"), p);
         ses.partida = p;
         // Despues, su registro con G = esta partida.
@@ -866,6 +886,26 @@ final class ServidorEa {
             r.add(mensaje("gjoi", campos(), "nfnd"));
             return;
         }
+        if (!p.admite()) {
+            // Ahora no: la respuesta espera al anfitrion. Una partida que ya corrio
+            // (gsta): tras una carrera, un invitado mas rapido pedia unirse a la
+            // vieja con el anfitrion aun en los resultados; su "estoy aqui" (mesg
+            // 42 EGS) no lo oia nadie, no llegaba a conectar (LT=-1) y a los 10 s
+            // salia de la sala (glea FORCE=1, 2026-12-06). Se une a la que cree el
+            // anfitrion despues (gcre). Una partida sin la sesion de Xbox del
+            // anfitrion: sin SESS el que se une no conecta (ver gset).
+            p.jugadores.remove(ses);
+            ses.partida = null;
+            dejarDeEsperar(ses);
+            p.esperando.add(ses);
+            log("   gjoi: " + ses.nombre() + " waits for game " + p.f.get("NAME")
+                    + (p.empezada ? " (already started)" : " (no SESS yet)"));
+            return;
+        }
+        unirse(ses, p, r);
+    }
+
+    private void unirse(Sesion ses, Partida p, List<byte[]> r) {
         if (!p.jugadores.contains(ses)) {
             p.jugadores.add(ses);
         }
@@ -875,6 +915,33 @@ final class ServidorEa {
         // '+ses' es para cuando el anfitrion arranca (gsta).
         r.add(mensaje("gjoi", registroPartida(p, ses)));
         r.add(registroUsuario(ses, "+who"));
+    }
+
+    /** Saca a ses de la lista de espera de todas las partidas. */
+    private void dejarDeEsperar(Sesion ses) {
+        for (Partida p : partidas.values()) {
+            p.esperando.remove(ses);
+        }
+    }
+
+    /** Los que esperan a la partida p reciben su respuesta a gjoi, si p ya los admite. */
+    private void contestarEsperando(Partida p) {
+        if (!p.admite() || p.esperando.isEmpty()) {
+            return;
+        }
+        List<Sesion> esperando = new ArrayList<>(p.esperando);
+        p.esperando.clear();
+        for (Sesion e : esperando) {
+            if (!sesiones.contains(e)) {
+                continue;
+            }
+            log("   gjoi (waited): " + e.nombre() + " joins game " + p.f.get("IDENT"));
+            List<byte[]> respuesta = new ArrayList<>();
+            unirse(e, p, respuesta);
+            for (byte[] m : respuesta) {
+                e.escribir(m);
+            }
+        }
     }
 
     private void gset(Sesion ses, Map<String, String> f, List<byte[]> r) {
@@ -891,10 +958,14 @@ final class ServidorEa {
             }
         }
         avisar(p, "+mgm", ses);
+        // Antes de la respuesta, para que el registro del anfitrion ya los cuente.
+        contestarEsperando(p);
         r.add(mensaje("gset", registroPartida(p, ses)));
     }
 
     private void dejarPartida(Sesion ses) {
+        // Quien esperaba para unirse a una partida ya no (glea, gdel o se fue).
+        dejarDeEsperar(ses);
         Partida p = ses.partida;
         if (p == null) {
             return;
@@ -902,10 +973,19 @@ final class ServidorEa {
         p.jugadores.remove(ses);
         ses.partida = null;
         if (p.jugadores.isEmpty() || p.f.get("HOST").equals(ses.nombre())) {
-            partidas.remove(p.f.get("NAME"));
+            if (partidas.get(p.f.get("NAME")) == p) {
+                partidas.remove(p.f.get("NAME"));
+            }
             for (Sesion j : p.jugadores) {
                 j.partida = null;
             }
+            // La partida ya no esta: los que aun la esperaban tienen su respuesta.
+            for (Sesion e : p.esperando) {
+                if (sesiones.contains(e)) {
+                    e.escribir(mensaje("gjoi", campos(), "nfnd"));
+                }
+            }
+            p.esperando.clear();
             log("   game " + p.f.get("NAME") + " closed");
         } else {
             avisar(p, "+mgm", null);
@@ -916,6 +996,7 @@ final class ServidorEa {
         // El anfitrion arranca: '+ses' con el registro (y su SESS) a todos.
         Partida p = ses.partida;
         if (p != null) {
+            p.empezada = true;
             avisar(p, "+ses", null);
         }
         r.add(mensaje("gsta", campos()));
@@ -1356,6 +1437,16 @@ final class ServidorEa {
         // IDENT NAME HOST PARAMS ... y lo que mande el anfitrion en gset.
         final Map<String, String> f = new LinkedHashMap<>();
         final List<Sesion> jugadores = new ArrayList<>();
+        // Ya corrio (gsta): quien pide unirse espera a la siguiente (ver gjoi).
+        boolean empezada;
+        // Los que pidieron unirse y aun no tienen respuesta (ver gjoi).
+        final List<Sesion> esperando = new ArrayList<>();
+
+        /** Si ya puede contestar a quien se une: sin carrera hecha y con la sesion de Xbox del anfitrion. */
+        boolean admite() {
+            String sess = f.get("SESS");
+            return !empezada && sess != null && sess.startsWith("$");
+        }
     }
 
     private static final class Apartado {
