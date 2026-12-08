@@ -193,7 +193,7 @@ void CachePipelines::Iniciar(ID3D12Device* dispositivo, bool permitir_biblioteca
   dispositivo_ = dispositivo;
   if (!permitir_biblioteca || !REXCVAR_GET(nfsmw_d3d12_biblioteca_pipelines)) {
     REXLOG_INFO("[nativo] D3D12: sin ID3D12PipelineLibrary ({}): los pipelines se crean siempre",
-                permitir_biblioteca ? "nfsmw_d3d12_biblioteca_pipelines = false" : "Xbox One");
+                permitir_biblioteca ? "nfsmw_d3d12_biblioteca_pipelines = false" : "Xbox");
     return;
   }
   // Ask before creating one: a driver without support may not just fail the call.

@@ -4,10 +4,15 @@
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
+#include <rex/platform.h>
 #include <rex/ui/d3d12/d3d12_presenter.h>
 
 #include <algorithm>
 #include <cstring>
+
+#if REX_PLATFORM_UWP
+#include <winrt/Windows.System.Profile.h>
+#endif
 
 // See nfsmw_shader_library.cpp: xxHash with memcpy reads.
 #undef XXH_FORCE_MEMORY_ACCESS
@@ -21,6 +26,23 @@ REXCVAR_DEFINE_BOOL(nfsmw_d3d12_dxbc, false, "UI/D3D12",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace nfsmw::d3d12 {
+
+namespace {
+
+// Any Xbox (One, One S, One X, Series S, Series X): the UWP app's device family, which does not depend on the GPU.
+bool EsXbox() {
+#if REX_PLATFORM_UWP
+  try {
+    return winrt::Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() == L"Windows.Xbox";
+  } catch (...) {
+    return false;
+  }
+#else
+  return false;
+#endif
+}
+
+}  // namespace
 
 // --- MontonCpu ---------------------------------------------------------------------------------------------------
 
@@ -54,21 +76,11 @@ std::unique_ptr<ContextoD3D12> ContextoD3D12::Crear(rex::ui::d3d12::D3D12Provide
   ID3D12Device* dispositivo = provider.GetDevice();
   // Already lost before the ring thread does anything (seen on the Xbox): say why and since when.
   provider.ReportDeviceRemoved("arranque del hilo del anillo");
-  {
-    D3D12_FEATURE_DATA_SHADER_MODEL modelo = {D3D_SHADER_MODEL_6_0};
-    const bool dxil = SUCCEEDED(dispositivo->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &modelo,
-                                                                 sizeof(modelo))) &&
-                      modelo.HighestShaderModel >= D3D_SHADER_MODEL_6_0;
-    contexto->dxbc_ = !dxil || REXCVAR_GET(nfsmw_d3d12_dxbc);
-    REXLOG_INFO("[nativo] D3D12: shaders en {}", contexto->dxbc_
-                                                     ? (dxil ? "DXBC (FXC, shader model 5.1; nfsmw_d3d12_dxbc)"
-                                                             : "DXBC (FXC, shader model 5.1: el driver no da DXIL)")
-                                                     : "DXIL (DXC, shader model 6.0)");
-  }
-  contexto->cache_dxil_.Iniciar();
-  // Xbox One (SraKmd, 0x1414:0xD000): CreatePipelineLibrary(nullptr, 0) removed the device with
-  // DRIVER_INTERNAL_ERROR, outside every command list (DRED), so the library is not asked for there.
-  bool xbox = false;
+  // Every Xbox takes the path that was tried on the Xbox One, whatever its GPU says: the One X and the Series
+  // X|S have other GPUs, and what each driver does with a pipeline library or with DXIL is not known. The
+  // GPU's id also counts (the One's, 0x1414:0xD000), and both go to the log for a console not seen yet.
+  const bool familia_xbox = EsXbox();
+  bool gpu_xbox_one = false;
   {
     Microsoft::WRL::ComPtr<IDXGIFactory4> fabrica;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adaptador;
@@ -76,9 +88,30 @@ std::unique_ptr<ContextoD3D12> ContextoD3D12::Crear(rex::ui::d3d12::D3D12Provide
     if (provider.GetDXGIFactory() && SUCCEEDED(provider.GetDXGIFactory()->QueryInterface(IID_PPV_ARGS(&fabrica))) &&
         SUCCEEDED(fabrica->EnumAdapterByLuid(dispositivo->GetAdapterLuid(), IID_PPV_ARGS(&adaptador))) &&
         SUCCEEDED(adaptador->GetDesc1(&desc))) {
-      xbox = desc.VendorId == 0x1414 && desc.DeviceId == 0xD000;
+      gpu_xbox_one = desc.VendorId == 0x1414 && desc.DeviceId == 0xD000;
+      REXLOG_INFO("[nativo] D3D12: adaptador {:04X}:{:04X}, {} MB de memoria de video{}", desc.VendorId,
+                  desc.DeviceId, desc.DedicatedVideoMemory / (1024 * 1024),
+                  familia_xbox ? ", familia Windows.Xbox" : "");
     }
   }
+  const bool xbox = familia_xbox || gpu_xbox_one;
+  {
+    D3D12_FEATURE_DATA_SHADER_MODEL modelo = {D3D_SHADER_MODEL_6_0};
+    const bool dxil = SUCCEEDED(dispositivo->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &modelo,
+                                                                 sizeof(modelo))) &&
+                      modelo.HighestShaderModel >= D3D_SHADER_MODEL_6_0;
+    // On an Xbox always DXBC: the One gives no shader model 6, the shader seed in the package is DXBC, and
+    // DXIL in a UWP package (signed by dxil.dll) has not run on any console.
+    contexto->dxbc_ = !dxil || xbox || REXCVAR_GET(nfsmw_d3d12_dxbc);
+    REXLOG_INFO("[nativo] D3D12: shaders en {}",
+                !contexto->dxbc_ ? "DXIL (DXC, shader model 6.0)"
+                : !dxil          ? "DXBC (FXC, shader model 5.1: el driver no da DXIL)"
+                : xbox           ? "DXBC (FXC, shader model 5.1: Xbox)"
+                                 : "DXBC (FXC, shader model 5.1; nfsmw_d3d12_dxbc)");
+  }
+  contexto->cache_dxil_.Iniciar();
+  // Xbox One (SraKmd, 0x1414:0xD000): CreatePipelineLibrary(nullptr, 0) removed the device with
+  // DRIVER_INTERNAL_ERROR, outside every command list (DRED), so the library is not asked for on any Xbox.
   contexto->cache_pipelines_.Iniciar(dispositivo, !xbox);
   if (!contexto->seguimiento_.Initialize(dispositivo, provider.GetDirectQueue())) {
     REXLOG_ERROR("[nativo] D3D12: no se pudo crear la fence del hilo del anillo");
