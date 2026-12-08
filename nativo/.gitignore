@@ -20,6 +20,10 @@ app*/generated/
 app*/src/copias_literales/
 app*/src/nfsmw_nativo_resplandor_*_spirv.h
 app_*/
+# A frame of the title screen: the UWP launcher background is made from it
+# (tools/recursos_uwp.py writes uwp/Assets, tools/empaquetar_uwp.ps1 runs it when the folder is missing)
+uwp/arte/
+uwp/Assets/
 
 # --- Build output -------------------------------------------------------------
 out/

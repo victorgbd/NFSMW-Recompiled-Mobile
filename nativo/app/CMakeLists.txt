@@ -130,6 +130,10 @@ set(NFSMW_SOURCES
     # Internal resolution and FPS limit in the menu (F4) that work with the native renderer, with the
     # settings that have no effect taken out of the menu.
     src/nfsmw_ajustes_graficos.cpp
+    # Small fps/frametime box over the game (nfsmw_marcador_fps, F2).
+    src/nfsmw_marcador_fps.cpp
+    # CPU (process and threads) and GPU load for that box (nfsmw_marcador_cpu_gpu).
+    src/nfsmw_carga.cpp
     # Profile dump of the instrumented build for PGO (NFSMW_PGO=generar; empty otherwise).
     src/nfsmw_pgo.cpp
 )
@@ -196,12 +200,47 @@ if(ANDROID)
         "${NFSMW_SPIRV_CROSS}/spirv_glsl.cpp")
     target_include_directories(nfsmw PRIVATE "${NFSMW_SPIRV_CROSS}")
 elseif(WIN32)
+    if(REXGLUE_PLATFORM_UWP)
+        # UWP (Xbox One): the cutscene player's SDL3 audio stream on XAudio2.
+        # And the launcher: choose the disc image (LocalState, USB) and the graphics settings before starting,
+        # and copy the saves to a USB drive or keep them there too (nfsmw_partidas_uwp.h). Its texts in the ten
+        # languages of the Android launcher (nfsmw_textos_uwp.h).
+        list(APPEND NFSMW_SOURCES src/nfsmw_flujo_audio_uwp.cpp src/nfsmw_lanzador_uwp.cpp
+             src/nfsmw_partidas_uwp.cpp src/nfsmw_textos_uwp.cpp)
+    endif()
     add_executable(nfsmw WIN32 ${NFSMW_SOURCES})
+    if(REXGLUE_PLATFORM_UWP)
+        # The SDK's sources compiled into the app (rex_app.cpp, the entry point) read it too.
+        target_compile_definitions(nfsmw PRIVATE REX_PLATFORM_UWP=1)
+    endif()
     # PC build: masks again the floating-point exceptions that
     # rex::ppc::FPSCR can leave unmasked on x86 (see the file).
     target_sources(nfsmw PRIVATE src/nfsmw_pc_coma_flotante.cpp)
     # Sampling CPU profiler for the PC tests (cvar nfsmw_perfil_pc_desde_s, 0 = never).
     target_sources(nfsmw PRIVATE src/nfsmw_perfil_pc.cpp)
+    # Direct3D 12 backend of the native renderer (nfsmw_nativo_api = d3d12, docs/motor-nativo-d3d12.md in
+    # NFSMW-Recompiled): for the Xbox One, tried on PC. The library's SPIR-V goes to HLSL with SPIRV-Cross (its
+    # HLSL backend) and to DXIL with dxcompiler.dll at run time.
+    if(REXGLUE_USE_D3D12)
+        target_sources(nfsmw PRIVATE
+            src/nfsmw_d3d12_cache.cpp
+            src/nfsmw_d3d12_contexto.cpp
+            src/nfsmw_d3d12_shaders.cpp
+            src/nfsmw_nativo_destinos_d3d12.cpp
+            src/nfsmw_nativo_dibujos_d3d12.cpp)
+        set(NFSMW_SPIRV_CROSS "${REXSDK_DIR}/thirdparty/spirv-cross")
+        if(NOT EXISTS "${NFSMW_SPIRV_CROSS}/spirv_hlsl.cpp")
+            message(FATAL_ERROR "Falta SPIRV-Cross en ${NFSMW_SPIRV_CROSS}")
+        endif()
+        target_sources(nfsmw PRIVATE
+            "${NFSMW_SPIRV_CROSS}/spirv_cross.cpp"
+            "${NFSMW_SPIRV_CROSS}/spirv_parser.cpp"
+            "${NFSMW_SPIRV_CROSS}/spirv_cross_parsed_ir.cpp"
+            "${NFSMW_SPIRV_CROSS}/spirv_cfg.cpp"
+            "${NFSMW_SPIRV_CROSS}/spirv_glsl.cpp"
+            "${NFSMW_SPIRV_CROSS}/spirv_hlsl.cpp")
+        target_include_directories(nfsmw PRIVATE "${NFSMW_SPIRV_CROSS}")
+    endif()
     # Full symbols (CodeView) of the native renderer in the PDB: without them the profiler only sees the public
     # symbols, and all the code in anonymous namespaces shows up under the name of the preceding public symbol.
     # Debug info only; it does not change the generated code.
@@ -230,8 +269,8 @@ endif()
 # Since src/nfsmw_app.h sets gpu_plugin=xenos by default, the --gpu_plugin
 # argument is no longer needed; it can still be passed to change it.
 #
-# iOS has only the native renderer (nfsmw_renderizador = nativo): no plugin.
-if(IOS)
+# iOS and UWP (Xbox One) have only the native renderer (nfsmw_renderizador = nativo): no plugin.
+if(IOS OR REXGLUE_PLATFORM_UWP)
     rexglue_setup_target(nfsmw)
 else()
     rexglue_setup_target(nfsmw GPU_PLUGINS xenos)
@@ -239,6 +278,18 @@ endif()
 
 # The SDK's FFmpeg (WMV3 decoder) for the cutscenes: nfsmw_video_wmv3.cpp.
 target_link_libraries(nfsmw PRIVATE libavcodec)
+
+# Windows/UWP: linker maps (address of each function) next to the binaries, to put names on the addresses of
+# the CPU profiler (nfsmw_perfil_pc, F6 / View + Y; tools/perfil_cpu.py). They do not change the binary.
+if(WIN32)
+    target_link_options(nfsmw PRIVATE "LINKER:/MAP:$<TARGET_FILE_DIR:nfsmw>/nfsmw.map")
+    if(TARGET rexruntime)
+        get_target_property(_tipo_rexruntime rexruntime TYPE)
+        if(_tipo_rexruntime STREQUAL "SHARED_LIBRARY")
+            target_link_options(rexruntime PRIVATE "LINKER:/MAP:$<TARGET_FILE_DIR:rexruntime>/rexruntime.map")
+        endif()
+    endif()
+endif()
 
 # PC build with the SDK as a subdirectory (tools/pc/construir_pc.bat):
 # rex_app.cpp includes imgui.h and rexruntime links imgui privately, so its

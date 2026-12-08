@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UWP package of the native engine for the Xbox One in developer mode (docs/motor-nativo-d3d12.md).
+     tools/empaquetar_uwp.ps1 copies it into the package folder with the version filled in. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap mp rescap">
+  <Identity Name="NFSMWRecompiled.Nativo" Publisher="CN=NFSMW-Recompiled" Version="@VERSION@" ProcessorArchitecture="x64" />
+  <mp:PhoneIdentity PhoneProductId="3f1c2a52-6a4e-4d1b-9a8e-6b2f0c7d5e11" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+  <Properties>
+    <DisplayName>NFSMW Recompiled</DisplayName>
+    <PublisherDisplayName>NFSMW-Recompiled</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+    <!-- The Store CRT (vcruntime140_app.dll, msvcp140_app.dll). -->
+    <PackageDependency Name="Microsoft.VCLibs.140.00" MinVersion="14.0.30035.0" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="es-ES" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="nfsmw.exe" EntryPoint="nfsmw.App">
+      <!-- The images come from tools/recursos_uwp.py (uwp/Assets): the Android icon adapted to each tile and a
+           frame of the title screen for the splash, whose edges fade to its black background. -->
+      <uap:VisualElements DisplayName="NFSMW Recompiled" Description="NFSMW Recompiled (motor nativo, Direct3D 12)"
+                          BackgroundColor="#2E3016" Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\Square71x71Logo.png"
+                         Square310x310Logo="Assets\Square310x310Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#000000" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- The disc image: with removableStorage, the launcher can list and open .iso files on USB drives
+             (KnownFolders.RemovableDevices only shows the declared file types). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="imagendisco">
+            <uap:DisplayName>Imagen de disco de Xbox 360</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.iso</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <!-- Copies of the saves on a USB drive (nfsmw_partidas_uwp.h). removableStorage only lets the app create and
+             read the declared file types there, and the saves are folders of files with any name: they travel
+             packed in one .zip (stored, readable on a PC). -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="copiapartidas">
+            <uap:DisplayName>Copia de partidas de NFSMW Recompiled</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.zip</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <!-- LAN play (the EA server on the network, docs/diario/red-y-privilegios.md). -->
+    <Capability Name="internetClient" />
+    <Capability Name="internetClientServer" />
+    <Capability Name="privateNetworkClientServer" />
+    <!-- The game on a USB drive (nfsmw_lanzador_uwp.h). broadFileSystemAccess only works on PC, once the user
+         allows it under Settings > Privacy > File system; Xbox ignores it and uses removableStorage. -->
+    <uap:Capability Name="removableStorage" />
+    <rescap:Capability Name="broadFileSystemAccess" />
+  </Capabilities>
+</Package>
