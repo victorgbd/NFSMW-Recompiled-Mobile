@@ -19,7 +19,8 @@ calls, the filesystem, audio, input, and a translation of the Xenos GPU to Direc
 
 This is a fork of [madelrandel-blip/NFSMW-Recompiled](https://github.com/madelrandel-blip/NFSMW-Recompiled)
 that adds an **Android port** (arm64, Vulkan or OpenGL ES), an **iOS port** (iPhone, Vulkan
-over MoltenVK, built and signed from Windows without a Mac) and performance work on the
+over MoltenVK, built and signed from Windows without a Mac), an **Xbox port** (Xbox One and
+Xbox Series X|S in Developer Mode, Direct3D 12, preview) and performance work on the
 Xenos GPU path. See [docs/android.md](docs/android.md), [ios/README.md](ios/README.md),
 [docs/pipeline-nativo.md](docs/pipeline-nativo.md) and the [CHANGELOG](CHANGELOG.md).
 Everything it changes in the ReXGlue SDK is in [sdk/](sdk/): one diff to read, generated
@@ -53,6 +54,7 @@ runs on an iPhone 13 Pro.
 | Multiplayer (LAN) | **Working on Android, native engine; on iOS too.** The 360 version has no System Link, only "Xbox Live" against EA's 2005 servers; a PC on the same Wi-Fi stands in for them with [nfsmw-server-lan](https://github.com/victorgbd/nfsmw-server-lan), and the app takes its IP in the "LAN server" setting. A phone can be that server itself ("Host on this phone", Android or iPhone, also with the app in the background), and "Search the network" finds it. Quick Match works end to end: create, find and join a game, the game room, a full race between two phones (peer to peer over UDP) and switching hosts. Tested between a Snapdragon 8 Elite and a Mali-G57 phone, PAL Spain edition; the other editions build but are untested online. Gamertags are checked against the server so two phones can't join with the same one. Stats and leaderboards are in progress (circuit only). See [docs/diario/red-y-privilegios.md](docs/diario/red-y-privilegios.md) |
 | Android | **Playable.** Two engines: the Xenos path of this fork and the native renderer that started as [codepdbh/nfsmw-android](https://github.com/codepdbh/nfsmw-android) (`nativo/`, now maintained here), which is the one recommended. The native engine draws with Vulkan or, for Mali and older phones, OpenGL ES 3.2; Android 8.0 or newer. One APK carries six editions of the game (PAL Spain, USA, Japan, PAL Germany, Italy and UK); PAL Spain and USA have been played on phones, the rest build but are untested. Touch controls in races and menus driven by touch, physical controllers, tilt steering, graphics presets, saved games export and import. Launcher in ten languages. See [docs/android.md](docs/android.md) and [docs/motor-nativo.md](docs/motor-nativo.md) |
 | iOS | **Playable on iPhone.** The same native engine over MoltenVK (Vulkan on Metal), built and signed from Windows with [xtool](https://github.com/xtool-org/xtool), no Mac. Tested on an iPhone 13 Pro (iOS 26) with a free Apple ID: menus, races, touch controls, the launcher and the LAN host, including in the background. Saved games export and import (the same `.zip` as Android) build but are untested on the phone. The app carries one edition, PAL Spain. See [ios/README.md](ios/README.md) |
+| Xbox | **Preview.** For Xbox One (One, One S, One X) and Xbox Series X\|S in Developer Mode: the native engine on Direct3D 12 as a UWP app, with a launcher driven by the controller (game from a USB drive, graphics settings, saved games copied to USB, ten languages). It has started on an original Xbox One; the Series X\|S and the One S/X run the same package but are untested. One edition, PAL Spain. The code is on the [`xbox`](https://github.com/victorgbd/NFSMW-Recompiled-Mobile/tree/xbox) branch; see [Xbox](#xbox) |
 
 ### Current versions
 
@@ -86,6 +88,9 @@ iOS 16 or newer. It has the launcher in ten languages, touch controls, phone rum
 FPS counter, LAN multiplayer with the host on the phone (also in the background) and
 saved games export and import. The colored squares in the sky and the squares without
 shadow around the car, both from MoltenVK, are fixed.
+
+**Xbox 0.1.0**, a first preview for Xbox One and Xbox Series X|S in Developer Mode: see
+[Xbox](#xbox).
 
 Everything, version by version: the [CHANGELOG](CHANGELOG.md) (Spanish) and, for iOS,
 [ios/README.md](ios/README.md).
@@ -262,6 +267,30 @@ Things worth knowing:
   network instead.
 - **The app contains the game's code**: it is for your own devices and can never go to the
   App Store. Never share it (see [Legal](#legal)).
+
+### Xbox
+
+For **Xbox One** (One, One S, One X) and **Xbox Series X|S**, in Developer Mode. It is a
+preview: it has started on an original Xbox One and runs on the PC; the Series X|S and the
+One S/X install the same package but have not been tried yet. The package is in the
+[Xbox release](https://github.com/victorgbd/NFSMW-Recompiled-Mobile/releases/tag/xbox-v0.1.0),
+and the code is on the [`xbox`](https://github.com/victorgbd/NFSMW-Recompiled-Mobile/tree/xbox)
+branch (built with `nativo\tools\compilar_uwp.bat` and `nativo\tools\empaquetar_uwp.ps1`).
+
+1. Put your **PAL Spain** `.iso` on a USB drive formatted as exFAT or NTFS.
+2. Add the `.msix` from the release in the console's Device Portal. If it asks for a
+   dependency, the console needs `Microsoft.VCLibs.140.00` for x64.
+3. In Dev Home, set the app's type to **Game**. As an App it gets no hardware Direct3D 12.
+   Installing through the Device Portal sets it back to App, so check it after every install.
+4. Start the app, choose the game in the launcher and press **Play**.
+
+- **To update, install the new package on top.** Uninstalling deletes the app's data
+  folder, with your saved games.
+- **Saved games** live in the app's data folder: UWP does not let the game write to a USB
+  drive. The launcher copies them to a `.zip` on a USB drive or on the console, restores a
+  copy, or keeps a copy on the USB drive updated after every save.
+- **The controller drives the launcher**: the D-pad and A, B to go back, LB/RB to switch
+  tabs. The launcher is in ten languages, or the console's language.
 
 ## Game editions
 
