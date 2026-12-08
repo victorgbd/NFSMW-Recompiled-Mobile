@@ -27,6 +27,7 @@
 
 #include "nfsmw_nativo_destinos.h"
 #include "nfsmw_nativo_copias_comun.h"  // rectangle, tiling and write-back (shared with GLES)
+#include "nfsmw_carga.h"  // GPU load for the fps marker
 #include "nfsmw_esperas_tiron.h"
 #include "nfsmw_nativo_shaders.h"  // Samplers of the PS (nfsmw_nativo_diag_lectores_s)
 #include "nfsmw_nativo_sincronizacion.h"
@@ -5073,6 +5074,14 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
             ++solapes_gpu_;
           }
         }
+        {
+          // GPU load for the marker (nfsmw_carga.h): the submission minus what overlaps the previous one.
+          const uint64_t inicio =
+              marca_fin_previa_ != 0 ? std::max(marcas[0], marca_fin_previa_) : marcas[0];
+          if (marcas[marcadas - 1] > inicio) {
+            nfsmw::carga::SumarGpu(uint64_t(double(marcas[marcadas - 1] - inicio) * periodo_marca_ns_));
+          }
+        }
         marca_fin_previa_ = marcas[marcadas - 1];
         ultima_marca_gpu_ = marcas[marcadas - 1];
         gpu_ns_ += uint64_t(double(marcas[marcadas - 1] - marcas[0]) * periodo_marca_ns_);
@@ -5638,7 +5647,8 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     dfn_.vkCmdPipelineBarrier(comandos_trabajo_, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                               0, 1, &barrera, 0, nullptr, 0, nullptr);
     VkBufferImageCopy copia{};
-    copia.imageSubresource = {clase == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+    copia.imageSubresource = {VkImageAspectFlags(clase == 0 ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT),
+                              0, 0, 1};
     copia.imageExtent = {imagen.ancho, imagen.alto, 1};
     dfn_.vkCmdCopyImageToBuffer(comandos_trabajo_, imagen.imagen, VK_IMAGE_LAYOUT_GENERAL, lectura.bufer, 1, &copia);
     const std::string nombre = fmt::format("{:03}.png", paso);

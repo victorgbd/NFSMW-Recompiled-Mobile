@@ -108,6 +108,17 @@ std::string NombreHilo(HANDLE h) {
   return nombre;
 }
 
+// logs/ next to the exe; on UWP the package folder is read-only, so next to rex.log (LocalState).
+std::filesystem::path CarpetaSalida() {
+#if REX_PLATFORM_UWP
+  const std::string registro = rex::cvar::GetFlagByName("log_file");
+  if (!registro.empty()) {
+    return std::filesystem::path(rex::to_path(registro)).parent_path() / "logs";
+  }
+#endif
+  return rex::filesystem::GetExecutableFolder() / "logs";
+}
+
 double SegundosDeVida() {
   FILETIME creacion{}, salida{}, nucleo{}, usuario{};
   if (!GetProcessTimes(GetCurrentProcess(), &creacion, &salida, &nucleo, &usuario)) {
@@ -124,9 +135,34 @@ std::vector<Modulo> ListarModulos() {
   std::vector<Modulo> modulos;
   HMODULE lista[1024];
   DWORD bytes = 0;
+#if REX_PLATFORM_UWP
+  // UWP (Xbox One): EnumProcessModules is not available to an app. The modules that matter are known by name;
+  // the size comes from each one's PE header (SizeOfImage).
+  (void)lista;
+  (void)bytes;
+  const wchar_t* const kNombres[] = {nullptr,           L"rexruntime.dll", L"ntdll.dll",     L"kernelbase.dll",
+                                     L"kernel32.dll",   L"ucrtbase.dll",   L"vcruntime140_app.dll",
+                                     L"msvcp140_app.dll", L"d3d12.dll",    L"xaudio2_9.dll", L"dxgi.dll"};
+  for (const wchar_t* nombre : kNombres) {
+    const HMODULE m = GetModuleHandleW(nombre);
+    if (!m) {
+      continue;
+    }
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(m);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const uint8_t*>(m) + dos->e_lfanew);
+    wchar_t ruta[MAX_PATH * 2] = {};
+    GetModuleFileNameW(m, ruta, MAX_PATH * 2);
+    const std::filesystem::path camino(ruta);
+    modulos.push_back({uint64_t(uintptr_t(m)), uint64_t(nt->OptionalHeader.SizeOfImage),
+                       rex::path_to_utf8(camino.filename()), rex::path_to_utf8(camino)});
+  }
+  std::sort(modulos.begin(), modulos.end(), [](const Modulo& a, const Modulo& b) { return a.base < b.base; });
+  return modulos;
+#else
   if (!EnumProcessModules(GetCurrentProcess(), lista, sizeof(lista), &bytes)) {
     return modulos;
   }
+#endif
   for (DWORD i = 0; i < bytes / sizeof(HMODULE) && i < 1024; ++i) {
     MODULEINFO info{};
     char nombre[MAX_PATH] = {};
@@ -191,7 +227,7 @@ uint64_t TiempoCpu(HANDLE h) {
          ((uint64_t(u.dwHighDateTime) << 32) | u.dwLowDateTime);
 }
 
-void Bucle(int desde_s, int duracion_s) {
+void Bucle(int desde_s, int duracion_s, int numero_csv) {
   while (!g_parar.load() && SegundosDeVida() < double(desde_s)) {
     Sleep(200);
   }
@@ -287,16 +323,22 @@ void Bucle(int desde_s, int duracion_s) {
   }
 
   // Everything that allocates or writes comes after sampling.
-  const std::filesystem::path ruta = rex::filesystem::GetExecutableFolder() / "logs" / "perfil_pc.csv";
+  const std::filesystem::path ruta =
+      CarpetaSalida() / (numero_csv > 0 ? "perfil_pc_" + std::to_string(numero_csv) + ".csv" : "perfil_pc.csv");
   std::error_code ec;
   std::filesystem::create_directories(ruta.parent_path(), ec);
   std::FILE* f = _wfopen(ruta.c_str(), L"wb");
   if (f) {
     std::fprintf(f, "#muestreo;%.1f;%.1f;%zu\n", inicio, fin_s, muestras.size());
     for (size_t i = 0; i < modulos.size(); ++i) {
-      std::fprintf(f, "#modulo;%zu;%s;%llX;%llX\n", i, modulos[i].nombre.c_str(),
+      // The PE timestamp, which the linker map also carries: tools/perfil_cpu.py checks it is the same build.
+      const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(uintptr_t(modulos[i].base));
+      const auto* nt =
+          reinterpret_cast<const IMAGE_NT_HEADERS*>(reinterpret_cast<const uint8_t*>(dos) + dos->e_lfanew);
+      std::fprintf(f, "#modulo;%zu;%s;%llX;%llX;%08lx\n", i, modulos[i].nombre.c_str(),
                    static_cast<unsigned long long>(modulos[i].base),
-                   static_cast<unsigned long long>(modulos[i].tam));
+                   static_cast<unsigned long long>(modulos[i].tam),
+                   static_cast<unsigned long>(nt->FileHeader.TimeDateStamp));
     }
     for (size_t i = 0; i < hilos.size(); ++i) {
       if (hilos[i].muestras) {
@@ -498,7 +540,7 @@ void VolcarPilas(const char* motivo) {
 
   // Nobody is suspended any more.
   const std::filesystem::path ruta =
-      rex::filesystem::GetExecutableFolder() / "logs" / ("pilas_" + std::to_string(numero) + ".txt");
+      CarpetaSalida() / ("pilas_" + std::to_string(numero) + ".txt");
   std::error_code ec;
   std::filesystem::create_directories(ruta.parent_path(), ec);
   std::FILE* f = _wfopen(ruta.c_str(), L"wb");
@@ -550,9 +592,26 @@ void Arrancar() {
   if (desde_s <= 0 || g_hilo.joinable()) {
     return;
   }
-  g_hilo = std::thread(Bucle, desde_s, int(REXCVAR_GET(nfsmw_perfil_pc_duracion_s)));
+  g_hilo = std::thread(Bucle, desde_s, int(REXCVAR_GET(nfsmw_perfil_pc_duracion_s)), 0);
   REXLOG_INFO("[perfil_pc] muestreo de CPU desde {} s de vida del proceso, {} s", desde_s,
               int(REXCVAR_GET(nfsmw_perfil_pc_duracion_s)));
+}
+
+void Disparar() {
+  static std::atomic<bool> midiendo{false};
+  static int numero = 0;
+  if (midiendo.exchange(true)) {
+    REXLOG_INFO("[perfil_pc] ya hay un muestreo en marcha");
+    return;
+  }
+  const int duracion_s = REXCVAR_GET(nfsmw_perfil_pc_duracion_s);
+  const int n = ++numero;
+  REXLOG_INFO("[perfil_pc] muestreo de CPU {} durante {} s (F6 / Vista + Y)", n, duracion_s);
+  // Detached: it ends by itself after duracion_s, or earlier when Parar sets g_parar.
+  std::thread([duracion_s, n] {
+    Bucle(0, duracion_s, n);
+    midiendo.store(false);
+  }).detach();
 }
 
 void Parar() {

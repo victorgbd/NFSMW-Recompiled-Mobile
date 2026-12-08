@@ -256,6 +256,10 @@ struct EstadisticasDibujos {
   // Accumulated nanoseconds per stage of the draws that get recorded: state, indices, textures, pass,
   // uploads, pipeline and recording.
   std::array<uint64_t, kEtapasDibujo> etapas_ns{};
+  // Names of those stages when the backend splits the draw differently from Vulkan (D3D12): as many as
+  // `etapas_con_nombre`, the rest are not printed. nullptr = Vulkan's names (kEtapas in the system).
+  const char* const* nombres_etapas = nullptr;
+  uint32_t etapas_con_nombre = 0;
   // Scene draws that allow or prevent early depth rejection.
   uint64_t escena_con_descarte = 0;
   uint64_t escena_sin_descarte = 0;

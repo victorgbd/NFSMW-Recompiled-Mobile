@@ -649,6 +649,9 @@ REX_HOOK_RAW(sub_82593940) {  // DrawIndexedVerticesUP
 // of nfsmw_d3d_registros_nativo.cpp). If that path declines it (off, or without the native renderer), the
 // original runs. NotificarVideo does nothing with FlushState, so it is not called.
 bool NfsmwFlushStateMarcador(PPCContext& ctx, uint8_t* base);
+// Its cost in the "[medida]" line (nfsmw_d3d_registros_nativo.cpp), 1 in 16 calls.
+bool NfsmwFlushStateACronometrar();
+void NfsmwFlushStateCronometrado(uint64_t ns);
 REX_EXTERN(__imp__sub_825A40C0);
 REX_HOOK_RAW(sub_825A40C0) {  // FlushState
   using namespace nfsmw::d3d_trace;
@@ -657,8 +660,14 @@ REX_HOOK_RAW(sub_825A40C0) {  // FlushState
   if (on) {
     Enter(kFlushState, ctx);
   }
+  const bool cronometrar = NfsmwFlushStateACronometrar();
+  const auto t0 = cronometrar ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
   if (!NfsmwFlushStateMarcador(ctx, base)) {
     __imp__sub_825A40C0(ctx, base);
+  }
+  if (cronometrar) {
+    NfsmwFlushStateCronometrado(uint64_t(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()));
   }
   if (on) {
     Leave(kFlushState, ctx);
@@ -733,6 +742,9 @@ REX_HOOK_RAW(sub_825A1658) {  // CreateDevice: afterwards there is a device to l
 // Game frames, one per Swap, with or without tracing. Read by the
 // F3 overlay FPS counter (MuestreaFotograma in nfsmw_app.h).
 std::atomic<uint64_t> g_nfsmw_fotogramas_juego{0};
+// When each of the last game frames ended (steady_clock, ns), indexed by its number & 255. For the fps and
+// frametime marker (nfsmw_marcador_fps.cpp).
+std::atomic<int64_t> g_nfsmw_instantes_fotograma[256];
 
 REX_EXTERN(__imp__sub_825989D8);
 REX_HOOK_RAW(sub_825989D8) {  // Swap: marks the end of each frame
@@ -747,7 +759,16 @@ REX_HOOK_RAW(sub_825989D8) {  // Swap: marks the end of each frame
     CaptureDevice(base);  // in case CreateDevice was called before this started
   }
   __imp__sub_825989D8(ctx, base);
-  g_nfsmw_fotogramas_juego.fetch_add(1, std::memory_order_relaxed);
+  {
+    // The instant is written before the counter moves on, so a reader never sees a slot it does not own.
+    const uint64_t n = g_nfsmw_fotogramas_juego.load(std::memory_order_relaxed);
+    g_nfsmw_instantes_fotograma[n & 255].store(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count(),
+        std::memory_order_relaxed);
+    g_nfsmw_fotogramas_juego.store(n + 1, std::memory_order_release);
+  }
   if (on) {
     Leave(kSwap, ctx);
     g_frames.fetch_add(1, std::memory_order_relaxed);

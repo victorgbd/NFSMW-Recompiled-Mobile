@@ -77,7 +77,12 @@ REXCVAR_DEFINE_DOUBLE(nfsmw_gsr2_umbral_hud, 0.008, "NFSMW",
     .range(0.0, 1.0);
 
 namespace rex::kernel::xboxkrnl {
-extern uint32_t (*g_nfsmw_secuencia_swap)();  // SDK patch, xboxkrnl_video.cpp
+// SDK patch, xboxkrnl_video.cpp. On Windows the runtime is a DLL (rexruntime, WINDOWS_EXPORT_ALL_SYMBOLS): that
+// exports its data as well, but a variable has to be imported explicitly.
+#if defined(_WIN32)
+__declspec(dllimport)
+#endif
+extern uint32_t (*g_nfsmw_secuencia_swap)();
 }
 
 namespace nfsmw::gsr2 {

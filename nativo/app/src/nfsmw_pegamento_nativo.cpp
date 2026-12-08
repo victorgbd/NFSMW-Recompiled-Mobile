@@ -234,10 +234,52 @@ constexpr const char* kNombresCamino[kCaminos] = {"cambio de estado", "banderas"
 constexpr uint32_t kCaminosRaros = kCaminoBanderas | kCaminoVistaE20 | kCaminoFlujos | kCaminoVirtual | kCaminoSegundo;
 
 // ---------------------------------------------------------------------------------------------------------------
+// Where the glue's time goes (measurement only, "[pegamento] llamadas" line every 10 s).
+//
+// The glue costs ~8.9 us per call on the One with everything it calls, and it is ~75 % of the Main XThread in a
+// race. To know what could leave that thread, each kind of call it makes (material, streams, SetIndices,
+// effect parameters, DrawIndexedVertices...) is counted, and 1 in kCronometroLlamadas of each kind is timed
+// (inclusive: DrawIndexedVertices includes its FlushState and the D3D's draw packet). What is left of the 8.9 us
+// is the glue itself. Only the Main XThread calls the glue, so plain loads and stores are enough.
+// ---------------------------------------------------------------------------------------------------------------
+constexpr uint32_t kTiposLlamada = 9;  // kCambioEstado..kIndirecta
+constexpr uint32_t kCronometroLlamadas = 16;
+constexpr const char* kNombresLlamada[kTiposLlamada] = {
+    "cambio de estado (8244EA48)", "material vista E20 (82453E20)", "material vista D60 (82453D60)",
+    "SetStreamSource", "SetIndices", "parametros de efecto (826992F0)", "DrawIndexedVertices (82593C50)",
+    "segundo dibujo (8244EDF8)", "virtual [[E]+20]"};
+std::atomic<uint64_t> g_llamadas_tipo[kTiposLlamada];
+std::atomic<uint64_t> g_muestras_tipo[kTiposLlamada];
+std::atomic<uint64_t> g_ns_tipo[kTiposLlamada];
+
+[[gnu::always_inline]] inline int64_t RelojNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+template <typename F>
+[[gnu::always_inline]] inline void CronometrarLlamada(uint32_t que, F&& llamar) {
+  const uint64_t n = g_llamadas_tipo[que].load(std::memory_order_relaxed) + 1;
+  g_llamadas_tipo[que].store(n, std::memory_order_relaxed);
+  if ((n & (kCronometroLlamadas - 1)) != 0) [[likely]] {
+    llamar();
+    return;
+  }
+  const int64_t t0 = RelojNs();
+  llamar();
+  g_ns_tipo[que].store(g_ns_tipo[que].load(std::memory_order_relaxed) + uint64_t(RelojNs() - t0),
+                       std::memory_order_relaxed);
+  g_muestras_tipo[que].store(g_muestras_tipo[que].load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The real calls: the same functions the original calls, through the same path.
 // ---------------------------------------------------------------------------------------------------------------
 struct Reales {
   [[gnu::always_inline]] static inline void Llamar(PPCContext& ctx, uint8_t* base, uint32_t que) {
+    CronometrarLlamada(que < kTiposLlamada ? que : kSegundo, [&] { LlamarSin(ctx, base, que); });
+  }
+  [[gnu::always_inline]] static inline void LlamarSin(PPCContext& ctx, uint8_t* base, uint32_t que) {
     switch (que) {
       case kCambioEstado: NFSMW_PEGAMENTO_CAMBIO_ESTADO(ctx, base); break;
       case kVistaE20: NFSMW_PEGAMENTO_VISTA_E20(ctx, base); break;
@@ -250,7 +292,7 @@ struct Reales {
     }
   }
   [[gnu::always_inline]] static inline void Indirecta(PPCContext& ctx, uint8_t* base, uint32_t destino) {
-    REX_CALL_INDIRECT_FUNC(destino);
+    CronometrarLlamada(kIndirecta, [&] { REX_CALL_INDIRECT_FUNC(destino); });
   }
   [[gnu::always_inline]] static inline void Pegamento(PPCContext& ctx, uint8_t* base) {
     sub_82452730(ctx, base);
@@ -1023,6 +1065,28 @@ void Informe() {
       d_nb, us_ob, d_ob, ahorro_b, g_comprobadas_bucle.load(std::memory_order_relaxed),
       g_saltadas_bucle.load(std::memory_order_relaxed),
       g_apagado_bucle.load(std::memory_order_relaxed) ? " | APAGADO por diferencia" : "");
+  // Where the native glue's time goes (CronometrarLlamada). us/llamada of each kind times its calls per glue
+  // call gives its share of the glue's us/llamada; the rest is the glue itself.
+  if (nativas) {
+    std::string tipos;
+    double us_llamadas = 0.0;
+    for (uint32_t t = 0; t < kTiposLlamada; ++t) {
+      const uint64_t n = g_llamadas_tipo[t].exchange(0, std::memory_order_relaxed);
+      const uint64_t k = g_muestras_tipo[t].exchange(0, std::memory_order_relaxed);
+      const uint64_t ns = g_ns_tipo[t].exchange(0, std::memory_order_relaxed);
+      if (!n) {
+        continue;
+      }
+      const double us = k ? double(ns) / double(k) / 1000.0 : 0.0;
+      const double por_pegamento = us * double(n) / double(nativas);
+      us_llamadas += por_pegamento;
+      tipos += fmt::format(" | {}: {:.0f}/s, {:.2f} us cada una, {:.2f} us por pegamento, {:.1f} ms/s",
+                           kNombresLlamada[t], double(n) / 10.0, us, por_pegamento, us * double(n) / 10.0 / 1000.0);
+    }
+    NFSMW_INFORME_DIFERIDO("[pegamento] llamadas, ultimos 10 s (1 de cada {} de cada tipo cronometrada, con todo lo "
+                           "que llaman): {:.3f} us por pegamento = {:.3f} en llamadas + {:.3f} del propio pegamento{}",
+                           kCronometroLlamadas, us_n, us_llamadas, us_n - us_llamadas, tipos);
+  }
 }
 
 std::string Hex(const uint8_t* bytes, uint32_t n) {

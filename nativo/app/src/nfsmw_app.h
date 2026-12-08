@@ -9,6 +9,7 @@
 #include <rex/logging.h>
 #include <rex/rex_app.h>
 #include <rex/ui/overlay/debug_overlay.h>
+#include <rex/ui/keybinds.h>
 #include <rex/system/kernel_state.h>  // VIGILANTE DE CUELGUES
 #include <rex/system/xthread.h>       // VIGILANTE DE CUELGUES
 
@@ -26,11 +27,19 @@
 #endif
 #include "nfsmw_ajustes_graficos.h"
 #include "nfsmw_entorno_mesa.h"
+#include "nfsmw_carga.h"
+#include "nfsmw_marcador_fps.h"
 #include "nfsmw_nativo_captura.h"
 #include "nfsmw_nativo_sistema.h"
 #include "nfsmw_perfil_pc.h"
 #include "nfsmw_prueba_entrada.h"
 #include "nfsmw_video_nativo.h"  // HANG WATCHDOG - cutscene frames with FFmpeg
+#if REX_PLATFORM_UWP
+#include <rex/ui/imgui_drawer.h>
+#include <rex/ui/presenter.h>
+
+#include "nfsmw_lanzador_uwp.h"
+#endif
 
 #if REX_PLATFORM_ANDROID
 // android/app/src/main/cpp/nativo/nativo_android.cpp (the repo's Android app)
@@ -142,7 +151,7 @@ class NfsmwApp : public rex::ReXApp {
       return;  // given on the command line
     }
     std::filesystem::path carpeta;
-#if REX_PLATFORM_ANDROID || REX_PLATFORM_IOS
+#if REX_PLATFORM_ANDROID || REX_PLATFORM_IOS || REX_PLATFORM_UWP
     carpeta = user_data_root;
 #else
     carpeta = rex::filesystem::GetExecutableFolder();
@@ -205,9 +214,10 @@ class NfsmwApp : public rex::ReXApp {
     RutasIos(paths);
 #endif
     ElegirCarpetaDeGuardados(paths.user_data_root);
-#if REX_PLATFORM_ANDROID
+#if REX_PLATFORM_ANDROID || REX_PLATFORM_UWP
     // The "executable" is app_process under /system/bin: nfsmw.toml lives in the user data folder, where
-    // GameActivity copies the Android settings from the APK.
+    // GameActivity copies the Android settings from the APK. UWP (Xbox One): the package folder is read-only,
+    // nfsmw.toml goes in LocalState (windowed_app_main_uwp.cpp passes it as user_data_root).
     if (!paths.user_data_root.empty()) {
       paths.config_path = paths.user_data_root / "nfsmw.toml";
     }
@@ -273,6 +283,44 @@ class NfsmwApp : public rex::ReXApp {
     // own message, which is clearer than anything we could put here.
   }
 
+#if REX_PLATFORM_UWP
+  // ==========================================================================
+  //  UWP LAUNCHER (Xbox One)
+  //
+  //  The package folder is read-only and there is no command line: before the
+  //  runtime is built, a screen to choose the disc image (LocalState, a USB
+  //  drive, the file picker) and the graphics settings. OnFinalizePaths returns
+  //  nullopt and the launcher resumes the startup when the player chooses
+  //  (nfsmw_lanzador_uwp.h). The graphics settings it changes are reapplied to
+  //  the video mode before the game asks for it.
+  // ==========================================================================
+  void OnConfigureFonts(ImFontAtlas* atlas) override { nfsmw::lanzador::CargarFuente(atlas); }
+
+  std::optional<rex::PathConfig> OnFinalizePaths(const rex::PathConfig& defaults,
+                                                 std::function<void(rex::PathConfig)> resume) override {
+    auto* drawer = imgui_drawer();
+    if (!drawer) {
+      REXLOG_WARN("[lanzador] sin ImGui: arranca con la ruta que haya");
+      return defaults;
+    }
+    nfsmw::lanzador::Mostrar(
+        drawer, app_context(), defaults.user_data_root, defaults.config_path, defaults.game_data_root,
+        [this, defaults, resume](const std::filesystem::path& juego) {
+          rex::PathConfig paths = defaults;
+          paths.game_data_root = juego;
+          // The native renderer looks for nfsmw_shaders.nfsp through the cvar.
+          rex::cvar::SetFlagByName("game_data_root", rex::path_to_utf8(juego));
+          nfsmw::ajustes::AplicarAjustesGraficos();
+          // The presenter already exists (it paints the launcher) and had read present_effect on creation.
+          if (imgui_drawer() && imgui_drawer()->presenter()) {
+            imgui_drawer()->presenter()->ReloadGuestOutputPaintConfigFromCVars();
+          }
+          resume(std::move(paths));
+        });
+    return std::nullopt;
+  }
+#endif
+
   // ==========================================================================
   //  2. MANDATORY SETTINGS
   //
@@ -311,10 +359,10 @@ class NfsmwApp : public rex::ReXApp {
     nfsmw::ajustes::OcultarAjustesSinEfecto();
     // Optional post-processing (Graficos/Posproceso) and antialiasing: the output pass picks them up live.
     nfsmw::ajustes::VigilarAjustesEnVivo();
-#if !REX_PLATFORM_IOS
+#if !REX_PLATFORM_IOS && !REX_PLATFORM_UWP
     // Without a GPU plugin the screen stays black: the game runs, but the
     // runtime discards its graphics calls with "no GPU emulation loaded".
-    // iOS has no plugin: the native renderer (OnPreSetup) is its graphics system.
+    // iOS and UWP have no plugin: the native renderer (OnPreSetup) is their graphics system.
     PonerSiNadieLoPidio("gpu_plugin", "xenos");
 #endif
 #if defined(NFSMW_NATIVE_SHADER_LIBRARY)
@@ -322,9 +370,9 @@ class NfsmwApp : public rex::ReXApp {
     // SetupPresentation does not change a device that already exists.
     PonerSiNadieLoPidio("vulkan_native_shader_features", "true");
 #endif
-#if !REX_PLATFORM_SWITCH
-    // Keyboard and mouse in addition to the gamepad. The Switch has neither:
-    // the synthetic device would only shadow the libnx controllers.
+#if !REX_PLATFORM_SWITCH && !REX_PLATFORM_UWP
+    // Keyboard and mouse in addition to the gamepad. The Switch and the Xbox have neither:
+    // the synthetic device would only shadow the real controllers.
     PonerSiNadieLoPidio("mnk_mode", "true");
 #endif
   }
@@ -342,6 +390,10 @@ class NfsmwApp : public rex::ReXApp {
 
     // FPS counter for the F3 overlay, see below.
     SetGuestFrameStats([this] { return MuestreaFotograma(); });
+    // The small fps/frametime box, if nfsmw_marcador_fps is on (nfsmw_marcador_fps.h).
+    nfsmw::marcador::AplicarAjuste(imgui_drawer());
+    // A line with fps, CPU per thread and GPU every nfsmw_log_carga_s seconds (10 on the Xbox).
+    nfsmw::carga::IniciarRegistro();
 
     // Hang watchdog, see below.
     ArrancarVigilante();
@@ -358,7 +410,18 @@ class NfsmwApp : public rex::ReXApp {
     nfsmw::perfil_pc::Arrancar();
   }
 
+  // F2 (View + X on the Xbox controller) opens and closes the fps/frametime box.
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    // The UI thread had no name: in the marker's thread list it would show up as a bare id.
+    nfsmw::carga::NombrarHiloActual("interfaz");
+    nfsmw::marcador::RegistrarTecla(drawer);
+    // F6 (View + Y on the Xbox controller): CPU profile of the busy threads, logs/perfil_pc_N.csv
+    // (tools/perfil_cpu.py puts function names on it).
+    rex::ui::RegisterBind("bind_perfil_cpu", "F6", "Perfil de CPU (muestreo)", [] { nfsmw::perfil_pc::Disparar(); });
+  }
+
   void OnShutdown() override {
+    nfsmw::marcador::Cerrar();
     nfsmw::perfil_pc::Parar();
     nfsmw::captura::Parar();
     PararVigilante();

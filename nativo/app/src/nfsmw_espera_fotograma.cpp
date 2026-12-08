@@ -32,6 +32,7 @@
 //   wakeups per frame at no cost; almost none means the notification is broken and the handoff pays up to
 //   1 ms of delay on every delivery.
 
+#include "nfsmw_carga.h"  // HiloPesado (nfsmw_afinidad_hilos)
 #include "nfsmw_esperas_tiron.h"
 #include "nfsmw_gsr2.h"
 
@@ -183,6 +184,8 @@ void SubirPrioridadUnaVez(bool& hecho, const char* papel) {
     return;
   }
   hecho = true;
+  // Xbox: the two handoff threads with the ring thread, on one L2 module (nfsmw_carga.cpp).
+  nfsmw::carga::HiloPesado(papel);
 #if REX_PLATFORM_SWITCH
   const int32_t prioridad = REXCVAR_GET(nfsmw_relevo_prioridad);
   if (prioridad >= 0x1C && prioridad <= 0x3B) {

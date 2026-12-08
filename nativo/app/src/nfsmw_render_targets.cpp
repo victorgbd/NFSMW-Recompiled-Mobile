@@ -76,7 +76,7 @@
 #include <rex/logging.h>
 #include <rex/platform.h>
 
-REXCVAR_DEFINE_BOOL(nfsmw_render_sin_mosaico, REX_PLATFORM_SWITCH != 0, "NFSMW",
+REXCVAR_DEFINE_BOOL(nfsmw_render_sin_mosaico, REX_PLATFORM_SWITCH != 0 || REX_PLATFORM_UWP != 0, "NFSMW",
                     "Dibujar la escena una sola vez, sin tiling de 3 tiras ni MSAA "
                     "(evita repetir la escena por tira bajo la emulacion de Xenos)")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);

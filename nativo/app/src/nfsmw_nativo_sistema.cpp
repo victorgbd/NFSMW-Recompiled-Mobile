@@ -38,6 +38,7 @@
 extern "C" void NfsmwAndroidPausaEnSwap() __attribute__((weak));
 #endif
 
+#include "nfsmw_carga.h"  // HiloPesado (nfsmw_afinidad_hilos)
 #include "nfsmw_esperas_tiron.h"
 #include "nfsmw_gsr2.h"
 #include "nfsmw_nativo_destinos.h"
@@ -74,6 +75,17 @@ extern "C" void NfsmwAndroidPausaEnSwap() __attribute__((weak));
 #define NFSMW_CON_GLES 1
 #else
 #define NFSMW_CON_GLES 0
+#endif
+
+#if defined(_WIN32) && REX_HAS_D3D12
+// The Direct3D 12 backend (docs/motor-nativo-d3d12.md in NFSMW-Recompiled): for the Xbox One (UWP), tried on PC.
+#include <rex/ui/d3d12/d3d12_presenter.h>
+#include <rex/ui/d3d12/d3d12_provider.h>
+#include "nfsmw_d3d12_contexto.h"
+#include "nfsmw_nativo_destinos_d3d12.h"
+#define NFSMW_CON_D3D12 1
+#else
+#define NFSMW_CON_D3D12 0
 #endif
 
 #if defined(__aarch64__)
@@ -124,10 +136,10 @@ std::string Resumen();
 #include "../../sdk/src/core/threading_switch.h"
 #endif
 
-#if REX_PLATFORM_IOS
-// iOS has only the native renderer: the Xenos emulation plugin is not built there.
+#if REX_PLATFORM_IOS || REX_PLATFORM_UWP
+// iOS and UWP (Xbox One) have only the native renderer: the Xenos emulation plugin is not built there.
 REXCVAR_DEFINE_STRING(nfsmw_renderizador, "nativo", "NFSMW",
-                      "nativo = renderizador nativo (en iOS no hay emulacion de la GPU)")
+                      "nativo = renderizador nativo (en iOS y en la Xbox no hay emulacion de la GPU)")
     .allowed({"nativo"})
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 #else
@@ -139,10 +151,10 @@ REXCVAR_DEFINE_STRING(nfsmw_renderizador, "xenos", "NFSMW",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 #endif
 
-REXCVAR_DEFINE_STRING(nfsmw_nativo_api, "vulkan", "NFSMW",
-                      "API del renderizador nativo: vulkan, o gles (OpenGL ES 3.1/3.2, solo en Android, en obras: "
-                      "por ahora el juego corre y la pantalla muestra el color de prueba, sin dibujar nada)")
-    .allowed({"vulkan", "gles"})
+REXCVAR_DEFINE_STRING(nfsmw_nativo_api, REX_PLATFORM_UWP ? "d3d12" : "vulkan", "NFSMW",
+                      "API del renderizador nativo: vulkan, gles (OpenGL ES 3.1/3.2, solo en Android) o d3d12 "
+                      "(Direct3D 12, solo en Windows; la de la Xbox One)")
+    .allowed({"vulkan", "gles", "d3d12"})
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 REXCVAR_DEFINE_BOOL(nfsmw_nativo_registros_vectoriales, true, "NFSMW",
@@ -771,6 +783,33 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       return X_STATUS_SUCCESS;
     }
 #endif
+#if NFSMW_CON_D3D12
+    if (REXCVAR_GET(nfsmw_nativo_api) == "d3d12") {
+      if (!provider_d3d12_) {
+        provider_d3d12_ = rex::ui::d3d12::D3D12Provider::Create();
+        if (!provider_d3d12_) {
+          REXLOG_ERROR("[nativo] No se pudo crear el dispositivo Direct3D 12");
+          return X_STATUS_UNSUCCESSFUL;
+        }
+      }
+      auto crear = [this]() { presenter_ = provider_d3d12_->CreatePresenter(); };
+      if (app_context_) {
+        app_context_->CallInUIThreadSynchronous(crear);
+      } else {
+        crear();
+      }
+      if (!presenter_) {
+        REXLOG_ERROR("[nativo] No se pudo crear el presentador de Direct3D 12");
+        return X_STATUS_UNSUCCESSFUL;
+      }
+      REXLOG_INFO("[nativo] Sistema grafico nativo sobre Direct3D 12 (en obras: solo el color de prueba)");
+      return X_STATUS_SUCCESS;
+    }
+#else
+    if (REXCVAR_GET(nfsmw_nativo_api) == "d3d12") {
+      REXLOG_WARN("[nativo] nfsmw_nativo_api = d3d12 solo existe en Windows: se usa Vulkan");
+    }
+#endif
     if (!provider_) {
       // Steps C5c-C6: the XenosRecomp SPIR-V needs capabilities that the VkDevice only
       // enables if they are requested before it is created.
@@ -834,6 +873,18 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       if (!juego.empty() && std::filesystem::is_regular_file(std::filesystem::path(juego) / nombre_biblioteca, ec)) {
         biblioteca = std::filesystem::path(juego) / nombre_biblioteca;
       }
+#if REX_PLATFORM_UWP
+      // UWP: the game may be an image on a USB drive; the library is copied to LocalState (or LocalState\game_root).
+      else if (const std::string datos = rex::cvar::GetFlagByName("user_data_root"); !datos.empty()) {
+        for (const auto& candidata : {std::filesystem::path(rex::to_path(datos)) / nombre_biblioteca,
+                                      std::filesystem::path(rex::to_path(datos)) / "game_root" / nombre_biblioteca}) {
+          if (std::filesystem::is_regular_file(candidata, ec)) {
+            biblioteca = candidata;
+            break;
+          }
+        }
+      }
+#endif
 #if REX_PLATFORM_IOS
       // iOS: the one inside the app (ios/motor/compilar.sh puts it there), as the APK carries it on
       // Android; one copied to Documents or next to the extracted game wins over it.
@@ -867,6 +918,11 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
 #if NFSMW_CON_GLES
     if (provider_gles_) {
       return provider_gles_.get();
+    }
+#endif
+#if NFSMW_CON_D3D12
+    if (provider_d3d12_) {
+      return provider_d3d12_.get();
     }
 #endif
     return provider_.get();
@@ -921,6 +977,10 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     provider_.reset();
 #if NFSMW_CON_GLES
     provider_gles_.reset();  // after the presenter: its context shares objects with the root one
+#endif
+#if NFSMW_CON_D3D12
+    contexto_d3d12_.reset();  // normally already gone with the ring thread; it waits for its GPU work
+    provider_d3d12_.reset();  // after the presenter, which uses its device and queue
 #endif
   }
 
@@ -1720,6 +1780,8 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   }
 
   int BucleAnillo() {
+    // Xbox: with the two frame handoff threads, on one L2 module (nfsmw_afinidad_hilos, nfsmw_carga.cpp).
+    nfsmw::carga::HiloPesado("GPU anillo nativo");
     /*
      * The ring thread drops to 0x2D, because of the presenter.
      *
@@ -1775,6 +1837,15 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       if (!contexto_anillo_ || !contexto_anillo_->HacerActual()) {
         REXLOG_ERROR("[nativo] El hilo del anillo no tiene contexto de OpenGL ES: no se presentara nada");
         contexto_anillo_.reset();
+      }
+    }
+#endif
+#if NFSMW_CON_D3D12
+    // With Direct3D 12 this thread records and submits its own command lists.
+    if (provider_d3d12_) {
+      contexto_d3d12_ = nfsmw::d3d12::ContextoD3D12::Crear(*provider_d3d12_);
+      if (!contexto_d3d12_) {
+        REXLOG_ERROR("[nativo] El hilo del anillo no tiene contexto de Direct3D 12: no se presentara nada");
       }
     }
 #endif
@@ -1873,6 +1944,12 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       }
       contexto_anillo_->Soltar();
       contexto_anillo_.reset();
+    }
+#endif
+#if NFSMW_CON_D3D12
+    if (contexto_d3d12_) {
+      destinos_.reset();  // its resources go to the context, which keeps them until the GPU is done
+      contexto_d3d12_.reset();  // waits for what it submitted
     }
 #endif
     return 0;
@@ -2347,6 +2424,20 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         if (!destinos_) {
           destinos_fallidos_ = true;
           REXLOG_ERROR("[nativo] No se pudieron crear los destinos nativos de OpenGL ES (C2)");
+        }
+      }
+      return destinos_ != nullptr;
+    }
+#endif
+#if NFSMW_CON_D3D12
+    if (provider_d3d12_) {
+      // Render targets, copies and presentation on D3D12 (phase 3); no draws yet (phase 4). Created on this
+      // thread, which records the command lists.
+      if (!destinos_ && !destinos_fallidos_) {
+        destinos_ = contexto_d3d12_ ? CrearDestinosD3D12(contexto_d3d12_.get(), memory_) : nullptr;
+        if (!destinos_) {
+          destinos_fallidos_ = true;
+          REXLOG_ERROR("[nativo] No se pudieron crear los destinos nativos de Direct3D 12 (C2)");
         }
       }
       return destinos_ != nullptr;
@@ -3688,6 +3779,24 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       return;
     }
 #endif
+#if NFSMW_CON_D3D12
+    if (provider_d3d12_) {
+      presenter_->RefreshGuestOutput(
+          kSalidaAncho, kSalidaAlto, kSalidaAncho, kSalidaAlto,
+          [this, swap](rex::ui::Presenter::GuestOutputRefreshContext& contexto) {
+            if (!contexto_d3d12_) {
+              return false;
+            }
+            auto& salida = static_cast<rex::ui::d3d12::D3D12Presenter::D3D12GuestOutputRefreshContext&>(contexto);
+            if (!contexto_d3d12_->PintarPrueba(salida.resource_uav_capable(), swap)) {
+              return false;
+            }
+            contexto.SetIs8bpc(true);
+            return true;
+          });
+      return;
+    }
+#endif
     presenter_->RefreshGuestOutput(
         kSalidaAncho, kSalidaAlto, kSalidaAncho, kSalidaAlto,
         [this, swap](rex::ui::Presenter::GuestOutputRefreshContext& contexto) {
@@ -4396,8 +4505,11 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
                                                   "[destinos]", "[render pass y framebuffer]",
                                                   "[abrir el pase]"};
         std::string etapas;
-        for (size_t i = 0; i < d.etapas_ns.size(); ++i) {
-          etapas += fmt::format(" {} {:.1f}", kEtapas[i],
+        const char* const* nombres = d.nombres_etapas ? d.nombres_etapas : kEtapas;
+        const size_t con_nombre = d.nombres_etapas ? std::min<size_t>(d.etapas_con_nombre, d.etapas_ns.size())
+                                                   : d.etapas_ns.size();
+        for (size_t i = 0; i < con_nombre; ++i) {
+          etapas += fmt::format(" {} {:.1f}", nombres[i],
                                 double(d.etapas_ns[i] - etapas_previas_[i]) / 1e3 / double(cronometrados));
         }
         /*
@@ -4729,6 +4841,12 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   // One per guest output texture (the presenter's mailbox has three).
   std::array<FramebufferGles, 3> fbos_salida_gles_{};
   size_t siguiente_fbo_gles_ = 0;
+#endif
+#if NFSMW_CON_D3D12
+  // With nfsmw_nativo_api = d3d12, instead of provider_.
+  std::unique_ptr<rex::ui::d3d12::D3D12Provider> provider_d3d12_;
+  // The ring thread's command lists (created and destroyed on that thread).
+  std::unique_ptr<nfsmw::d3d12::ContextoD3D12> contexto_d3d12_;
 #endif
 
   rex::memory::Memory* memory_ = nullptr;

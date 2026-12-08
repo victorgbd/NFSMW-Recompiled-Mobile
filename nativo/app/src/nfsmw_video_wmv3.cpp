@@ -33,7 +33,11 @@
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
 #include <rex/system/kernel_state.h>
+#if REX_PLATFORM_UWP
+#include "nfsmw_flujo_audio_uwp.h"  // the SDL3 audio stream calls on XAudio2
+#else
 #include <SDL3/SDL.h>
+#endif
 
 extern "C" {
 #include "libavcodec/avcodec.h"

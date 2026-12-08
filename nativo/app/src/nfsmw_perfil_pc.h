@@ -18,12 +18,16 @@ namespace nfsmw::perfil_pc {
 void Arrancar();
 // Stops the threads (idempotent).
 void Parar();
+// Samples now, for nfsmw_perfil_pc_duracion_s, into logs/perfil_pc_N.csv (next to rex.log on UWP). F6, or
+// View + Y on the Xbox controller. Ignored while a run is in progress.
+void Disparar();
 // Dumps the stacks of every thread in the process except the caller. Used by the watchdog in nfsmw_app.h
 // when it sees the game stalled.
 void VolcarPilas(const char* motivo);
 #else
 inline void Arrancar() {}
 inline void Parar() {}
+inline void Disparar() {}
 inline void VolcarPilas(const char*) {}
 #endif
 

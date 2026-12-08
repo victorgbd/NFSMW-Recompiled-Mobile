@@ -233,7 +233,11 @@ Medida g_m_visible{"GetVisibleState (8243E7D8)"};
 Medida g_m_draw{"DrawAScenery (824C2850)"};
 Medida g_m_tree{"TreeCull (824C2F48)"};
 Medida g_m_efecto{"parametros de efecto (826992F0)"};
-Medida* const kMedidas[] = {&g_m_visible, &g_m_draw, &g_m_tree, &g_m_efecto};
+// FlushState, timed from its hook in nfsmw_d3d_trace.cpp (NfsmwFlushStateACronometrar): with the marker on, it is
+// the part of each Draw* that dumps the D3D state; the rest of DrawIndexedVertices is the draw packet and our
+// record (the "[pegamento] llamadas" line gives the whole).
+Medida g_m_flush{"FlushState (825A40C0)"};
+Medida* const kMedidas[] = {&g_m_visible, &g_m_draw, &g_m_tree, &g_m_efecto, &g_m_flush};
 std::atomic<int64_t> g_siguiente_medida_ms{0};
 
 inline int64_t AhoraNs() {
@@ -263,6 +267,21 @@ void InformeMedida() {
   NFSMW_INFORME_DIFERIDO("[medida] ultimos 10 s{}", linea);
 }
 
+}  // namespace
+
+// The FlushState hook (nfsmw_d3d_trace.cpp) asks whether to time this call (1 in 16, like Medir) and hands back
+// the nanoseconds.
+bool NfsmwFlushStateACronometrar() {
+  const uint64_t n = g_m_flush.llamadas.load(std::memory_order_relaxed) + 1;
+  g_m_flush.llamadas.store(n, std::memory_order_relaxed);
+  return (n & 15) == 0;
+}
+void NfsmwFlushStateCronometrado(uint64_t ns) {
+  Sumar(g_m_flush.ns, ns);
+  Sumar(g_m_flush.muestras, uint64_t(1));
+}
+
+namespace {
 template <typename F>
 inline void Medir(Medida& m, F&& llamar) {
   const uint64_t n = m.llamadas.load(std::memory_order_relaxed) + 1;
