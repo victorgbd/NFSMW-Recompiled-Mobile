@@ -89,7 +89,7 @@ FPS counter, LAN multiplayer with the host on the phone (also in the background)
 saved games export and import. The colored squares in the sky and the squares without
 shadow around the car, both from MoltenVK, are fixed.
 
-**Xbox 0.1.0**, a first preview for Xbox One and Xbox Series X|S in Developer Mode: see
+**Xbox 0.1.1**, a preview for Xbox One and Xbox Series X|S in Developer Mode: see
 [Xbox](#xbox).
 
 Everything, version by version: the [CHANGELOG](CHANGELOG.md) (Spanish) and, for iOS,
@@ -273,7 +273,7 @@ Things worth knowing:
 For **Xbox One** (One, One S, One X) and **Xbox Series X|S**, in Developer Mode. It is a
 preview: it has started on an original Xbox One and runs on the PC; the Series X|S and the
 One S/X install the same package but have not been tried yet. The package is in the
-[Xbox release](https://github.com/victorgbd/NFSMW-Recompiled-Mobile/releases/tag/xbox-v0.1.0),
+[Xbox release](https://github.com/victorgbd/NFSMW-Recompiled-Mobile/releases/tag/xbox-v0.1.1),
 and the code is on the [`xbox`](https://github.com/victorgbd/NFSMW-Recompiled-Mobile/tree/xbox)
 branch (built with `nativo\tools\compilar_uwp.bat` and `nativo\tools\empaquetar_uwp.ps1`).
 
