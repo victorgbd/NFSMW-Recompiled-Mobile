@@ -777,6 +777,10 @@ proyecto vibe-codeado: ver la sección "This fork" del [README](README.md).
 
 ### Arreglado
 
+- **El actualizador dejaba de ver versiones si la última release no era de Android** (0.5.11, Android):
+  preguntaba solo por la release marcada como «latest», y una release de Xbox (con un .msix y sin APK)
+  le hacía creer que no había nada nuevo. Ahora mira las 30 últimas y elige la de versión más alta
+  que trae APK, sin borradores, prereleases ni etiquetas que no sean `vX.Y.Z`.
 - **La generación de fotogramas de Lossless Scaling no funcionaba en ningún móvil** (0.5.9, motor
   nativo; probada en el RedMagic con el controlador de Qualcomm, v891.17, Turnip Gen8 V39 y
   Turnip v27.0.0-R3). Tres fallos encadenados:

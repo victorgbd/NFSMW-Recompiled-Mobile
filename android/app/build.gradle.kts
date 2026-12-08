@@ -102,8 +102,8 @@ android {
         // de nombres que necesita. Por debajo no hay Snapdragon que merezca la pena.
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.5.10"
+        versionCode = 20
+        versionName = "0.5.11"
 
         buildConfigField("boolean", "CON_JUEGO", conJuego.toString())
         // El motor de Xenos necesita Vulkan 1.1; el nativo tiene OpenGL ES de respaldo.

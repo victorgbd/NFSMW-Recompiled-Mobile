@@ -22,8 +22,9 @@ import java.nio.charset.StandardCharsets;
 /**
  * Versiones nuevas de la app, de las releases de GitHub (BuildConfig.REPO_ACTUALIZACIONES).
  *
- * Cada release lleva la etiqueta vX.Y.Z y un APK, nfsmw-all-X.Y.Z-release.apk. ultima()
- * pregunta por la mas reciente (la API no da borradores ni prereleases) y instalar() baja
+ * Cada release de Android lleva la etiqueta vX.Y.Z y un APK, nfsmw-all-X.Y.Z-release.apk.
+ * ultima() busca la mas nueva de esas (las de otras plataformas, sin APK, no cuentan) y
+ * instalar() baja
  * su APK directamente a una sesion del instalador de Android, sin copia intermedia: son
  * unos 120 MB. Al cerrar la sesion, Android pide al usuario que acepte la actualizacion y
  * contesta a SetupActivity (onNewIntent) con el resultado.
@@ -69,10 +70,18 @@ final class Actualizaciones {
         return !BuildConfig.REPO_ACTUALIZACIONES.isEmpty();
     }
 
-    /** La ultima release del repositorio; null si no hay ninguna o no trae APK. */
+    /**
+     * La release mas nueva que trae APK; null si no hay ninguna.
+     *
+     * No se usa /releases/latest: en el mismo repositorio hay releases de otras plataformas
+     * (Xbox, con un .msix y sin APK), y si una de esas quedaba como "latest" los moviles no
+     * veian ninguna actualizacion. Se miran las ultimas releases, se descartan borradores,
+     * prereleases, las que no traen APK y las de etiqueta que no es vX.Y.Z, y gana la de
+     * version mas alta.
+     */
     static Version ultima() throws IOException {
         HttpURLConnection c = abrir("https://api.github.com/repos/"
-                + BuildConfig.REPO_ACTUALIZACIONES + "/releases/latest");
+                + BuildConfig.REPO_ACTUALIZACIONES + "/releases?per_page=30");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         try {
             int codigo = c.getResponseCode();
@@ -82,29 +91,48 @@ final class Actualizaciones {
             if (codigo != HttpURLConnection.HTTP_OK) {
                 throw new IOException("HTTP " + codigo);
             }
-            JSONObject r = new JSONObject(leer(c.getInputStream()));
-            String version = sinV(r.optString("tag_name", ""));
-            JSONArray adjuntos = r.optJSONArray("assets");
-            JSONObject apk = null;
-            for (int i = 0; adjuntos != null && i < adjuntos.length(); i++) {
-                JSONObject a = adjuntos.getJSONObject(i);
-                String nombre = a.optString("name", "");
-                if (!nombre.endsWith(".apk")) continue;
-                // El de todas las ediciones, si hubiera mas de un APK.
-                if (apk == null || nombre.startsWith("nfsmw-all-")) {
-                    apk = a;
+            JSONArray releases = new JSONArray(leer(c.getInputStream()));
+            Version mejor = null;
+            for (int i = 0; i < releases.length(); i++) {
+                Version v = conApk(releases.getJSONObject(i));
+                if (v != null && (mejor == null || comparar(v.version, mejor.version) > 0)) {
+                    mejor = v;
                 }
             }
-            if (version.isEmpty() || apk == null) {
-                return null;
-            }
-            return new Version(version, r.optString("body", ""),
-                    apk.getString("browser_download_url"), apk.optLong("size", 0));
+            return mejor;
         } catch (JSONException e) {
             throw new IOException("respuesta de GitHub no valida", e);
         } finally {
             c.disconnect();
         }
+    }
+
+    /** La release como Version si es de la app de Android; null si no lo es. */
+    private static Version conApk(JSONObject r) throws JSONException {
+        if (r.optBoolean("draft", false) || r.optBoolean("prerelease", false)) {
+            return null;
+        }
+        // Solo vX.Y.Z (o X.Y.Z): una etiqueta como "xbox-v0.1.0" es de otra plataforma.
+        String version = sinV(r.optString("tag_name", ""));
+        if (version.isEmpty() || !Character.isDigit(version.charAt(0))) {
+            return null;
+        }
+        JSONArray adjuntos = r.optJSONArray("assets");
+        JSONObject apk = null;
+        for (int i = 0; adjuntos != null && i < adjuntos.length(); i++) {
+            JSONObject a = adjuntos.getJSONObject(i);
+            String nombre = a.optString("name", "");
+            if (!nombre.endsWith(".apk")) continue;
+            // El de todas las ediciones, si hubiera mas de un APK.
+            if (apk == null || nombre.startsWith("nfsmw-all-")) {
+                apk = a;
+            }
+        }
+        if (apk == null) {
+            return null;
+        }
+        return new Version(version, r.optString("body", ""),
+                apk.getString("browser_download_url"), apk.optLong("size", 0));
     }
 
     /** Lo que se va bajando, y si hay que parar. */
