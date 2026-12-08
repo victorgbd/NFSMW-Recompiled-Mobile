@@ -44,7 +44,7 @@ set(REQUIRED_SUBMODULES
 )
 # SDL3 provides windowing, input and audio everywhere except Nintendo Switch,
 # where libnx backends replace it.
-if(NOT REXGLUE_PLATFORM_SWITCH)
+if(NOT REXGLUE_SIN_SDL)  # PARCHE LOCAL - nor UWP
     list(APPEND REQUIRED_SUBMODULES sdl3)
 endif()
 
@@ -255,12 +255,19 @@ target_compile_options(imgui PRIVATE -w)
 if(REXGLUE_PLATFORM_SWITCH)
     # Its default "open in shell" uses fork/execvp/waitpid, which Horizon lacks.
     target_compile_definitions(imgui PRIVATE IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
+elseif(REXGLUE_PLATFORM_UWP)
+    # PARCHE LOCAL - UWP: its Win32 defaults use the clipboard (USER32), IMM32 and ShellExecuteW
+    # (SHELL32), which a UWP app on the Xbox does not have: the DLL would not load.
+    target_compile_definitions(imgui PRIVATE
+        IMGUI_DISABLE_WIN32_DEFAULT_CLIPBOARD_FUNCTIONS
+        IMGUI_DISABLE_WIN32_DEFAULT_IME_FUNCTIONS
+        IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
 endif()
 
 #=============================================================================
 # SDL3 - Cross-platform media layer
 #=============================================================================
-if(NOT REXGLUE_PLATFORM_SWITCH)  # libnx backends replace SDL3 on Switch
+if(NOT REXGLUE_SIN_SDL)  # libnx backends replace SDL3 on Switch (PARCHE LOCAL - and UWP's on UWP)
 set(SDL_INSTALL ON CACHE BOOL "" FORCE)
 if(ANDROID)
     # SDLActivity explicitly loads SDL3 before libmain, so Android needs the

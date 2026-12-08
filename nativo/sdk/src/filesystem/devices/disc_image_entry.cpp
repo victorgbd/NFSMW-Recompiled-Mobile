@@ -44,10 +44,10 @@ std::unique_ptr<memory::MappedMemory> DiscImageEntry::OpenMapped(memory::MappedM
     return nullptr;
   }
 
-#if REX_PLATFORM_IOS
+#if REX_DISC_IMAGE_READS
   (void)offset;
   (void)length;
-  return nullptr;  // not mapped on iOS: can_map() is false
+  return nullptr;  // not mapped on iOS or UWP: can_map() is false
 #else
   size_t real_offset = data_offset_ + offset;
   size_t real_length = length ? std::min(length, data_size_) : data_size_;

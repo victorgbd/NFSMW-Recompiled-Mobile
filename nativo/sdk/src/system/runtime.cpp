@@ -323,7 +323,12 @@ bool Runtime::SetupVfs() {
   auto abs_game_root = game_data_root_;
   if (!es_uri_android) {
     abs_game_root = std::filesystem::absolute(game_data_root_);
+#if REX_PLATFORM_UWP
+    // PARCHE LOCAL - UWP: on a USB drive std::filesystem gets access denied (and exists() throws).
+    if (!rex::filesystem::UwpPathExists(abs_game_root)) {
+#else
     if (!std::filesystem::exists(abs_game_root)) {
+#endif
       REXSYS_ERROR("Runtime::SetupVfs: game_data_root does not exist: {}", abs_game_root.string());
       return false;
     }
@@ -338,7 +343,15 @@ bool Runtime::SetupVfs() {
   // sigue yendo por HostPathDevice, como siempre.
   std::unique_ptr<rex::filesystem::Device> device;
   std::error_code ec_imagen;
-  if (es_uri_android || std::filesystem::is_regular_file(abs_game_root, ec_imagen)) {
+#if REX_PLATFORM_UWP
+  bool raiz_es_carpeta_uwp = false;
+  (void)ec_imagen;
+  const bool raiz_es_fichero =
+      rex::filesystem::UwpPathExists(abs_game_root, &raiz_es_carpeta_uwp) && !raiz_es_carpeta_uwp;
+#else
+  const bool raiz_es_fichero = std::filesystem::is_regular_file(abs_game_root, ec_imagen);
+#endif
+  if (es_uri_android || raiz_es_fichero) {
     REXSYS_INFO("Runtime::SetupVfs: game_data_root es una imagen de disco: {}",
                 abs_game_root.string());
     device = std::make_unique<rex::filesystem::DiscImageDevice>(mount_path, abs_game_root);

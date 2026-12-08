@@ -16,6 +16,14 @@
 
 #include <rex/filesystem/device.h>
 #include <rex/memory/mapped_memory.h>
+#include <rex/platform.h>
+
+// PARCHE LOCAL - iOS / UWP: the image is read from the file instead of mapped whole. iOS gives an app a
+// few GB of address space; the Xbox One could not map a 7.3 GB image from a USB drive either
+// ("Disc image could not be mapped"). See disc_image_device.cpp.
+#ifndef REX_DISC_IMAGE_READS
+#define REX_DISC_IMAGE_READS (REX_PLATFORM_IOS || REX_PLATFORM_UWP)
+#endif
 
 namespace rex::filesystem {
 
@@ -47,7 +55,7 @@ class DiscImageDevice : public Device {
   uint32_t component_name_max_length() const override { return 255; }
 
   uint32_t total_allocation_units() const override {
-#if REX_PLATFORM_IOS
+#if REX_DISC_IMAGE_READS
     return uint32_t(host_size_ / sectors_per_allocation_unit() / bytes_per_sector());
 #else
     return uint32_t(mmap_->size() / sectors_per_allocation_unit() / bytes_per_sector());
@@ -57,8 +65,8 @@ class DiscImageDevice : public Device {
   uint32_t sectors_per_allocation_unit() const override { return 1; }
   uint32_t bytes_per_sector() const override { return 0x200; }
 
-#if REX_PLATFORM_IOS
-  // PARCHE LOCAL - iOS: the image is read with pread, not mapped (disc_image_device.cpp).
+#if REX_DISC_IMAGE_READS
+  // PARCHE LOCAL - iOS / UWP: the image is read (pread / ReadFile), not mapped (disc_image_device.cpp).
   // `length` bytes at `offset` of the image file; false if they are not all there.
   bool ReadAt(size_t offset, void* buffer, size_t length) const;
 #endif
@@ -78,6 +86,10 @@ class DiscImageDevice : public Device {
   std::unique_ptr<memory::MappedMemory> mmap_;
 #if REX_PLATFORM_IOS
   int file_descriptor_ = -1;
+#elif REX_PLATFORM_UWP
+  void* file_handle_ = nullptr;  // HANDLE
+#endif
+#if REX_DISC_IMAGE_READS
   size_t host_size_ = 0;
 #endif
   DiscInfo disc_info_{};

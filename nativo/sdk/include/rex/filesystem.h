@@ -139,5 +139,25 @@ using AndroidContentOpener = int (*)(const char* uri, const char* mode);
 void SetAndroidContentOpener(AndroidContentOpener opener);
 #endif  // REX_PLATFORM_ANDROID
 
+#if REX_PLATFORM_UWP
+// PARCHE LOCAL - UWP
+//
+// Una app UWP solo llega con CreateFileW y compania a sus propias carpetas (paquete y LocalState). Fuera de
+// ellas (un USB, otro disco) hay que ir por las variantes *FromApp, que pasan por el broker y respetan las
+// capacidades del manifiesto, o por un StorageFile que el usuario haya elegido (selector, carpeta de
+// dispositivos extraibles). De esto ultimo se encarga la app con WinRT: registra aqui un abridor que, para
+// las rutas que conoce, devuelve un HANDLE sacado del StorageFile.
+//
+// El abridor recibe la ruta y si se pide escritura; devuelve un HANDLE (como void*) o INVALID_HANDLE_VALUE.
+using UwpFileOpener = void* (*)(const wchar_t* path, bool write);
+void SetUwpFileOpener(UwpFileOpener opener);
+// CreateFile2FromAppW y, si falla y se abre un fichero que ya existe, el abridor de la app. Devuelve un
+// HANDLE (como void*) o INVALID_HANDLE_VALUE.
+void* OpenUwpFile(const std::filesystem::path& path, uint32_t desired_access, uint32_t share_mode,
+                  uint32_t creation_disposition);
+// Si la ruta existe, y si es una carpeta, sin las excepciones de std::filesystem por acceso denegado.
+bool UwpPathExists(const std::filesystem::path& path, bool* is_directory = nullptr);
+#endif  // REX_PLATFORM_UWP
+
 }  // namespace filesystem
 }  // namespace rex

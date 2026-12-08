@@ -96,7 +96,7 @@ target_link_libraries(rexruntime
         mspack
         xxHash::xxhash
 )
-if(NOT REXGLUE_PLATFORM_SWITCH)
+if(NOT REXGLUE_SIN_SDL)  # PARCHE LOCAL - nor UWP
     target_link_libraries(rexruntime PUBLIC SDL3::SDL3)
 endif()
 if(ANDROID)

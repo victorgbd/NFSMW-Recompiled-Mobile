@@ -16,6 +16,12 @@
 
 #include <rex/filesystem/entry.h>
 #include <rex/memory/mapped_memory.h>
+#include <rex/platform.h>
+
+// PARCHE LOCAL - iOS / UWP: the disc image is read, not mapped (same definition in disc_image_device.h).
+#ifndef REX_DISC_IMAGE_READS
+#define REX_DISC_IMAGE_READS (REX_PLATFORM_IOS || REX_PLATFORM_UWP)
+#endif
 
 namespace rex::filesystem {
 
@@ -37,9 +43,9 @@ class DiscImageEntry : public Entry {
 
   X_STATUS Open(uint32_t desired_access, File** out_file) override;
 
-  // PARCHE LOCAL - iOS: the image is not mapped there (disc_image_device.cpp); the xex loader reads
+  // PARCHE LOCAL - iOS / UWP: the image is not mapped there (disc_image_device.cpp); the xex loader reads
   // the file into a buffer instead.
-  bool can_map() const override { return !REX_PLATFORM_IOS; }
+  bool can_map() const override { return !REX_DISC_IMAGE_READS; }
   std::unique_ptr<memory::MappedMemory> OpenMapped(memory::MappedMemory::Mode mode, size_t offset,
                                                    size_t length) override;
 

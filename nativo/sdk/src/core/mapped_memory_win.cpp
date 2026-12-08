@@ -17,6 +17,7 @@
 
 #include <fmt/format.h>
 
+#include <rex/filesystem.h>
 #include <rex/logging.h>
 #include <rex/math.h>
 #include <rex/memory/mapped_memory.h>
@@ -137,8 +138,13 @@ std::unique_ptr<MappedMemory> MappedMemory::Open(const std::filesystem::path& pa
   auto mm = std::make_unique<Win32MappedMemory>();
   mm->view_access_ = view_access;
 
+#if REX_PLATFORM_UWP
+  // PARCHE LOCAL - UWP: a disc image on a USB drive is outside the package folders.
+  mm->file_handle = HANDLE(rex::filesystem::OpenUwpFile(path, file_access, file_share, create_mode));
+#else
   mm->file_handle = CreateFileW(path.c_str(), file_access, file_share, nullptr, create_mode,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+#endif
   if (mm->file_handle == Win32MappedMemory::kFileHandleInvalid) {
     return nullptr;
   }

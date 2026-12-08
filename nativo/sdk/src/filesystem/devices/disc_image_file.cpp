@@ -33,8 +33,8 @@ X_STATUS DiscImageFile::ReadSync(std::span<uint8_t> buffer, size_t byte_offset,
   }
   size_t real_offset = entry_->data_offset() + byte_offset;
   size_t real_length = std::min(buffer.size(), entry_->data_size() - byte_offset);
-#if REX_PLATFORM_IOS
-  // PARCHE LOCAL - iOS: read from the image file (disc_image_device.cpp).
+#if REX_DISC_IMAGE_READS
+  // PARCHE LOCAL - iOS / UWP: read from the image file (disc_image_device.cpp).
   if (!static_cast<DiscImageDevice*>(entry_->device())->ReadAt(real_offset, buffer.data(),
                                                                  real_length)) {
     return X_STATUS_UNSUCCESSFUL;

@@ -393,6 +393,9 @@ class Presenter {
   }
   // For simplicity, may be called repeatedly even if no changes have been made.
   void SetGuestOutputPaintConfigFromUIThread(const GuestOutputPaintConfig& new_config);
+  // PARCHE LOCAL - rereads the present_* cvars, which are otherwise read only when the presenter is
+  // created. The UWP launcher changes them later, with the presenter already painting its screen.
+  void ReloadGuestOutputPaintConfigFromCVars();
 
   void AddUIDrawerFromUIThread(UIDrawer* drawer, size_t z_order);
   void RemoveUIDrawerFromUIThread(UIDrawer* drawer);

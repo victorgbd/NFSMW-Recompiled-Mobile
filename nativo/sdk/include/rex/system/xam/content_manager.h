@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <rex/math.h>
@@ -138,6 +141,12 @@ class ContentPackage {
   XCONTENT_AGGREGATE_DATA content_data_;
   uint32_t license_ = 0;
 };
+
+// PARCHE LOCAL - UWP launcher (nfsmw_partidas_uwp.h): called after the game closes a save container, once its
+// files are in place (and copied to content_backup_root), with its name and folder. From the game thread that
+// closed it: the callback must only take note and return. nullptr removes it.
+using ContentClosedCallback = std::function<void(std::string_view name, const std::filesystem::path& path)>;
+void SetContentClosedCallback(ContentClosedCallback callback);
 
 class ContentManager {
  public:

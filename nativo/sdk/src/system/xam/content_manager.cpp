@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstring>
+#include <mutex>
 #include <queue>
 #include <string>
 
@@ -194,7 +195,22 @@ void CopiaParaElUsuario(const std::string_view nombre, const std::filesystem::pa
   }
 }
 
+std::mutex& MutexAvisoCierre() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+ContentClosedCallback& AvisoCierre() {
+  static ContentClosedCallback aviso;
+  return aviso;
+}
+
 }  // namespace
+
+void SetContentClosedCallback(ContentClosedCallback callback) {
+  std::lock_guard<std::mutex> cerrojo(MutexAvisoCierre());
+  AvisoCierre() = std::move(callback);
+}
 
 ContentPackage::ContentPackage(KernelState* kernel_state, const std::string_view root_name,
                                const XCONTENT_AGGREGATE_DATA& data,
@@ -515,6 +531,15 @@ X_RESULT ContentManager::CloseContent(const std::string_view root_name) {
   REXSYS_INFO("[guardado] cerrar «{}» (raiz {}) en {} -> {}", nombre, root_name,
               rex::path_to_utf8(ruta), QueHayDentro(ruta));
   CopiaParaElUsuario(nombre, ruta);
+  // PARCHE LOCAL - UWP launcher: the copy of the saves on a USB drive (nfsmw_partidas_uwp.h).
+  ContentClosedCallback aviso;
+  {
+    std::lock_guard<std::mutex> cerrojo(MutexAvisoCierre());
+    aviso = AvisoCierre();
+  }
+  if (aviso) {
+    aviso(nombre, ruta);
+  }
   return X_ERROR_SUCCESS;
 }
 

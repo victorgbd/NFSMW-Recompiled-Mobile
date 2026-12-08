@@ -16,6 +16,9 @@ add_library(rex::audio ALIAS rexaudio)
 if(REXGLUE_PLATFORM_SWITCH)
     # libnx audout backend
     target_sources(rexaudio PRIVATE switch/switch_audio_system.cpp)
+elseif(REXGLUE_PLATFORM_UWP)
+    # PARCHE LOCAL - UWP: XAudio2.
+    target_sources(rexaudio PRIVATE xaudio2/xaudio2_audio_system.cpp)
 else()
     # SDL backend
     target_sources(rexaudio PRIVATE sdl/sdl_audio_system.cpp sdl/sdl_audio_driver.cpp)
@@ -43,6 +46,6 @@ target_link_libraries(rexaudio
     PUBLIC rexcore
     PRIVATE libavcodec libavutil
 )
-if(NOT REXGLUE_PLATFORM_SWITCH)
+if(NOT REXGLUE_SIN_SDL)  # PARCHE LOCAL - nor UWP
     target_link_libraries(rexaudio PUBLIC SDL3::SDL3)
 endif()

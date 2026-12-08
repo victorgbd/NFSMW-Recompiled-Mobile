@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <thread>
 
 #include <rex/ui/d3d12/d3d12_api.h>
 #include <rex/ui/graphics_provider.h>
@@ -36,6 +37,11 @@ class D3D12Provider : public GraphicsProvider {
   IDXGraphicsAnalysis* GetGraphicsAnalysis() const { return graphics_analysis_; }
   ID3D12Device* GetDevice() const { return device_; }
   ID3D12CommandQueue* GetDirectQueue() const { return direct_queue_; }
+
+  // PARCHE LOCAL - If the device has been removed, logs once why (GetDeviceRemovedReason, DRED breadcrumbs
+  // and page fault when d3d12_dred is on) saying where it was seen. True if it has been removed.
+  bool ReportDeviceRemoved(const char* where) const;
+
 
   uint32_t GetDescriptorSize(D3D12_DESCRIPTOR_HEAP_TYPE type) const {
     return descriptor_sizes_[type];
@@ -154,6 +160,14 @@ class D3D12Provider : public GraphicsProvider {
   ID3D12Device* device_ = nullptr;
   ID3D12CommandQueue* direct_queue_ = nullptr;
   IDXGraphicsAnalysis* graphics_analysis_ = nullptr;
+
+  // PARCHE LOCAL - Device removal watcher: when the device is removed every fence jumps to UINT64_MAX, so
+  // the event of this one fires at that moment and the thread logs it (ReportDeviceRemoved).
+  void StartRemovalWatcher();
+  ID3D12Fence* removal_fence_ = nullptr;
+  HANDLE removal_event_ = nullptr;
+  HANDLE removal_stop_ = nullptr;
+  std::thread removal_thread_;
 
   uint32_t descriptor_sizes_[D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES];
 

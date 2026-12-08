@@ -59,6 +59,10 @@ if(WIN32)
         threading_win.cpp
     )
     target_compile_definitions(rexcore PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(REXGLUE_PLATFORM_UWP)
+        # PARCHE LOCAL - UWP: also to the app's sources (add_compile_definitions only reaches the SDK's).
+        target_compile_definitions(rexcore PUBLIC REX_PLATFORM_UWP=1)
+    endif()
 elseif(REXGLUE_PLATFORM_SWITCH)
     # Nintendo Switch (Horizon, libnx, devkitA64). CMAKE_SYSTEM_NAME is Generic,
     # so neither WIN32 nor UNIX is defined and a branch of its own is needed.

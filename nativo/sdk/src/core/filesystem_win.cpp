@@ -18,6 +18,11 @@
 
 #include "platform_win.h"
 
+#if REX_PLATFORM_UWP
+#include <fileapifromapp.h>  // PARCHE LOCAL - UWP
+#include <winrt/Windows.Storage.h>
+#endif
+
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 #include <rex/string.h>
@@ -53,6 +58,16 @@ std::filesystem::path GetExecutableFolder() {
 }
 
 std::filesystem::path GetUserFolder() {
+#if REX_PLATFORM_UWP
+  // PARCHE LOCAL - UWP: SHGetKnownFolderPath (SHELL32) is not in the UWP API set, and the app
+  // can only write to its own LocalState anyway.
+  try {
+    return std::filesystem::path(
+        std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()));
+  } catch (...) {
+    return {};
+  }
+#else
   std::filesystem::path result;
   PWSTR path;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &path))) {
@@ -60,6 +75,7 @@ std::filesystem::path GetUserFolder() {
     CoTaskMemFree(path);
   }
   return result;
+#endif
 }
 
 bool CreateEmptyFile(const std::filesystem::path& path) {
@@ -266,6 +282,56 @@ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
 
   return result;
 }
+
+#if REX_PLATFORM_UWP
+// PARCHE LOCAL - UWP: ver filesystem.h.
+namespace {
+UwpFileOpener g_uwp_file_opener = nullptr;
+}
+
+void SetUwpFileOpener(UwpFileOpener opener) {
+  g_uwp_file_opener = opener;
+}
+
+void* OpenUwpFile(const std::filesystem::path& path, uint32_t desired_access, uint32_t share_mode,
+                  uint32_t creation_disposition) {
+  CREATEFILE2_EXTENDED_PARAMETERS parametros = {};
+  parametros.dwSize = sizeof(parametros);
+  parametros.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+  HANDLE handle =
+      CreateFile2FromAppW(path.c_str(), desired_access, share_mode, creation_disposition, &parametros);
+  if (handle == INVALID_HANDLE_VALUE && g_uwp_file_opener && creation_disposition == OPEN_EXISTING) {
+    const DWORD error = GetLastError();
+    handle = HANDLE(g_uwp_file_opener(path.c_str(), (desired_access & GENERIC_WRITE) != 0));
+    if (handle == INVALID_HANDLE_VALUE) {
+      SetLastError(error);
+    }
+  }
+  return handle;
+}
+
+bool UwpPathExists(const std::filesystem::path& path, bool* is_directory) {
+  if (is_directory) {
+    *is_directory = false;
+  }
+  WIN32_FILE_ATTRIBUTE_DATA datos = {};
+  if (GetFileAttributesExFromAppW(path.c_str(), GetFileExInfoStandard, &datos)) {
+    if (is_directory) {
+      *is_directory = (datos.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    }
+    return true;
+  }
+  // Without access through the broker, a file the app knows about as a StorageFile still exists.
+  if (g_uwp_file_opener) {
+    HANDLE handle = HANDLE(g_uwp_file_opener(path.c_str(), false));
+    if (handle != INVALID_HANDLE_VALUE) {
+      CloseHandle(handle);
+      return true;
+    }
+  }
+  return false;
+}
+#endif  // REX_PLATFORM_UWP
 
 }  // namespace filesystem
 }  // namespace rex

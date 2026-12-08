@@ -54,12 +54,20 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
 
   // SetPresenter may be called from the destructor.
   void SetPresenter(Presenter* new_presenter);
+  Presenter* presenter() const { return presenter_; }  // PARCHE LOCAL - for the UWP launcher
+  // PARCHE LOCAL - UWP launcher: its background image is an ImmediateTexture made with this drawer.
+  ImmediateDrawer* immediate_drawer() const { return immediate_drawer_; }
   void SetImmediateDrawer(ImmediateDrawer* new_immediate_drawer);
   void SetPresenterAndImmediateDrawer(Presenter* new_presenter,
                                       ImmediateDrawer* new_immediate_drawer) {
     SetPresenter(new_presenter);
     SetImmediateDrawer(new_immediate_drawer);
   }
+
+  // PARCHE LOCAL - UWP launcher: makes the fonts again (font_setup runs again) before the next frame, for when other
+  // glyphs are needed (the launcher's language changed). Can be called from inside a frame; the ImFont pointers of
+  // the old atlas are not valid after it, so font_setup has to give out the new ones.
+  void RequestFontRebuild() { font_rebuild_pending_ = true; }
 
   void Draw(UIDrawContext& ui_draw_context) override;
 
@@ -76,6 +84,7 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
 
  private:
   void Initialize();
+  void AddFonts();  // PARCHE LOCAL - Initialize's fonts, also for RequestFontRebuild
 
   void SetupFontTexture();
 
@@ -113,6 +122,7 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   // Resources specific to an immediate drawer - must be destroyed before
   // detaching the presenter.
   std::unique_ptr<ImmediateTexture> font_texture_;
+  bool font_rebuild_pending_ = false;  // PARCHE LOCAL - RequestFontRebuild
 
   // If there's an active pointer, the ImGui mouse is controlled by this touch.
   // If it's TouchEvent::kPointerIDNone, the ImGui mouse is controlled by the

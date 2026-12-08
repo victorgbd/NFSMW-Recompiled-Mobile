@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <iterator>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include <rex/assert.h>
@@ -23,6 +25,9 @@
 #include <rex/ui/d3d12/d3d12_provider.h>
 #include <rex/ui/d3d12/d3d12_util.h>
 #include <rex/ui/surface_win.h>
+#if REX_PLATFORM_UWP
+#include <rex/ui/surface_uwp.h>  // PARCHE LOCAL - UWP
+#endif
 
 #if defined(REX_HAS_FIDELITYFX_RUNTIME) && REX_HAS_FIDELITYFX_RUNTIME
 #include <ffx_api/dx12/ffx_api_dx12.h>
@@ -199,6 +204,9 @@ Surface::TypeFlags D3D12Presenter::GetSupportedSurfaceTypes() const {
 #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_GAMES)
   types |= Surface::kTypeFlag_Win32Hwnd;
 #endif
+#if REX_PLATFORM_UWP
+  types |= Surface::kTypeFlag_CoreWindow;  // PARCHE LOCAL - UWP
+#endif
   return types;
 }
 
@@ -254,6 +262,7 @@ bool D3D12Presenter::CaptureGuestOutput(RawImage& image_out) {
           "list");
       return false;
     }
+    command_list->SetName(L"presenter captura");  // PARCHE LOCAL - name in the DRED breadcrumbs
 
     D3D12_RESOURCE_BARRIER barrier;
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -431,6 +440,19 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
         dxgi_factory->MakeWindowAssociation(surface_hwnd, DXGI_MWA_NO_ALT_ENTER);
       } break;
 #endif
+#if REX_PLATFORM_UWP
+      // PARCHE LOCAL - UWP: the app's CoreWindow (Xbox One developer mode). Always stretched: the window is the
+      // whole screen, and DXGI_SCALING_NONE is refused by some drivers for CoreWindow swap chains.
+      case Surface::kTypeIndex_CoreWindow: {
+        swap_chain_desc.Scaling = DXGI_SCALING_STRETCH;
+        IUnknown* core_window = static_cast<const CoreWindowSurface&>(new_surface).core_window();
+        if (FAILED(dxgi_factory->CreateSwapChainForCoreWindow(direct_queue, core_window, &swap_chain_desc,
+                                                              nullptr, &swap_chain_1))) {
+          REXLOG_ERROR("D3D12Presenter: Failed to create a swap chain for the CoreWindow");
+          return SurfacePaintConnectResult::kFailure;
+        }
+      } break;
+#endif
       default:
         assert_unhandled_case(surface_type);
         REXLOG_ERROR(
@@ -606,6 +628,36 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
         guest_output_properties, paint_context_.swap_chain_width, paint_context_.swap_chain_height,
         D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION, D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION,
         guest_output_paint_config);
+
+    // PARCHE LOCAL - log the effect chain when it changes, and
+    // whether a pipeline is missing: then nothing is painted and the screen stays black.
+    {
+      uint64_t firma = guest_output_flow.effect_count;
+      std::string cadena;
+      bool falta = false;
+      for (size_t i = 0; i < guest_output_flow.effect_count; ++i) {
+        const size_t e = size_t(guest_output_flow.effects[i]);
+        firma = firma * 31 + e + 1;
+        static const char* const kNombres[] = {"bilineal", "bilineal+tramado", "CAS", "CAS+tramado",
+                                               "CAS escalado", "CAS escalado+tramado", "FSR EASU",
+                                               "FSR RCAS", "FSR RCAS+tramado", "SGSR 1"};
+        cadena += e < std::size(kNombres) ? kNombres[e] : std::to_string(e).c_str();
+        cadena += i + 1 < guest_output_flow.effect_count ? " > " : "";
+        const bool final_ = i + 1 == guest_output_flow.effect_count;
+        if (!(final_ ? guest_output_paint_final_pipelines_[e]
+                     : guest_output_paint_intermediate_pipelines_[e])) {
+          falta = true;
+        }
+      }
+      static uint64_t firma_anterior = UINT64_MAX;
+      if (firma != firma_anterior) {
+        firma_anterior = firma;
+        REXLOG_INFO("D3D12Presenter: efectos de salida [{}] {}x{} -> {}x{}{}", cadena,
+                    guest_output_properties.frontbuffer_width, guest_output_properties.frontbuffer_height,
+                    paint_context_.swap_chain_width, paint_context_.swap_chain_height,
+                    falta ? ", FALTA un pipeline: no se pinta" : "");
+      }
+    }
 
     // Check if all guest output paint effects are supported by the
     // implementation.
@@ -1164,8 +1216,10 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
   paint_context_.present_submission_tracker.NextSubmission();
   switch (present_result) {
     case DXGI_ERROR_DEVICE_REMOVED:
+      provider_.ReportDeviceRemoved("Present del presenter");  // PARCHE LOCAL
       return PaintResult::kGpuLostExternally;
     case DXGI_ERROR_DEVICE_RESET:
+      provider_.ReportDeviceRemoved("Present del presenter");  // PARCHE LOCAL
       return PaintResult::kGpuLostResponsible;
     default:
       return SUCCEEDED(present_result) ? PaintResult::kPresented : PaintResult::kNotPresented;
@@ -1468,6 +1522,7 @@ bool D3D12Presenter::InitializeSurfaceIndependent() {
         "swap chain");
     return false;
   }
+  paint_context_.command_list->SetName(L"presenter pintado");  // PARCHE LOCAL - name in the DRED breadcrumbs
   // Command lists are created in an open state.
   paint_context_.command_list->Close();
 

@@ -22,7 +22,7 @@
 #include <rex/input/nop/nop_input_driver.h>
 #if REX_PLATFORM_SWITCH
 #include <rex/input/switch/switch_input_driver.h>
-#else
+#elif !REX_PLATFORM_UWP  // PARCHE LOCAL - UWP: XInput only
 #include <rex/input/sdl/sdl_input_driver.h>
 #endif
 #include <rex/input/state_merge.h>
@@ -32,6 +32,9 @@
 #if REX_PLATFORM_SWITCH
 REXCVAR_DEFINE_STRING(input_backend, "switch", "Input", "Input backend: switch")
     .allowed({"switch"});
+#elif REX_PLATFORM_UWP
+REXCVAR_DEFINE_STRING(input_backend, "xinput", "Input", "Input backend: xinput")  // PARCHE LOCAL - UWP
+    .allowed({"xinput"});
 #else
 REXCVAR_DEFINE_STRING(input_backend, "sdl", "Input", "Input backend: sdl, xinput")
     .allowed({"sdl", "xinput"});
@@ -379,7 +382,7 @@ std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode) {
         input->AddDriver(std::move(switch_driver));
       }
     }
-#else
+#elif !REX_PLATFORM_UWP
     if (REXCVAR_GET(input_backend) == "sdl") {
       auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0);
       if (sdl_driver->Setup() == X_STATUS_SUCCESS) {

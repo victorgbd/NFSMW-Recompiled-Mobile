@@ -194,6 +194,25 @@ void ImGuiDrawer::Initialize() {
   nx::ConfigurarNavegacion(io);
 #endif
 
+  AddFonts();  // PARCHE LOCAL - moved to AddFonts, which RequestFontRebuild also uses
+
+  auto& style = ImGui::GetStyle();
+  ApplyDefaultStyle(style);
+  if (style_setup_) {
+    style_setup_(style, style_);
+  }
+
+  frame_time_tick_frequency_ = double(rex::chrono::Clock::QueryHostTickFrequency());
+  last_frame_time_ticks_ = rex::chrono::Clock::QueryHostTickCount();
+
+  touch_pointer_id_ = TouchEvent::kPointerIDNone;
+  reset_mouse_position_after_next_frame_ = false;
+}
+
+// PARCHE LOCAL - Initialize's fonts, unchanged; RequestFontRebuild makes them again with it.
+void ImGuiDrawer::AddFonts() {
+  auto& io = ImGui::GetIO();
+
   // Setup the font glyphs.
   ImFontConfig font_config;
   font_config.OversampleH = font_config.OversampleV = 1;
@@ -226,18 +245,6 @@ void ImGuiDrawer::Initialize() {
   if (font_setup_) {
     font_setup_(io.Fonts);
   }
-
-  auto& style = ImGui::GetStyle();
-  ApplyDefaultStyle(style);
-  if (style_setup_) {
-    style_setup_(style, style_);
-  }
-
-  frame_time_tick_frequency_ = double(rex::chrono::Clock::QueryHostTickFrequency());
-  last_frame_time_ticks_ = rex::chrono::Clock::QueryHostTickCount();
-
-  touch_pointer_id_ = TouchEvent::kPointerIDNone;
-  reset_mouse_position_after_next_frame_ = false;
 }
 
 std::optional<ImGuiKey> ImGuiDrawer::VirtualKeyToImGuiKey(VirtualKey vkey) {
@@ -408,6 +415,17 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
   if (!immediate_drawer_) {
     // A drawer target has been attached, but an immediate drawer hasn't yet.
     return;
+  }
+
+  // PARCHE LOCAL - RequestFontRebuild: here, between two frames (Clear() is not allowed inside one). ImGui takes the
+  // new default font in NewFrame; the immediate drawer keeps the old texture until the GPU is done with it.
+  if (font_rebuild_pending_) {
+    font_rebuild_pending_ = false;
+    ImGuiIO& rebuild_io = GetIO();
+    rebuild_io.Fonts->Clear();
+    AddFonts();
+    rebuild_io.Fonts->TexID = ImTextureID{};
+    font_texture_.reset();
   }
 
   // In detached mode the app's immediate drawer (and the renderer device

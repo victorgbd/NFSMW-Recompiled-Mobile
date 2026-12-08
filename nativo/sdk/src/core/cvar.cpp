@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -535,16 +536,52 @@ std::vector<std::string> ListModifiedFlags() {
   return result;
 }
 
+// PARCHE LOCAL - TOML strings: values were written between quotes as they were, and a Windows path
+// ("C:\Users\...") is not valid TOML there (a backslash starts an escape). The whole file then failed to
+// parse on the next start, before logging exists, so every saved setting was silently lost.
+static std::string TomlValue(const FlagEntry& entry) {
+  const std::string value = entry.getter();
+  if (entry.type != FlagType::String) {
+    return value;
+  }
+  std::string out = "\"";
+  for (const char c : value) {
+    switch (c) {
+      case '\\':
+        out += "\\\\";
+        break;
+      case '"':
+        out += "\\\"";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (static_cast<unsigned char>(c) < 0x20) {
+          char hex[8];
+          std::snprintf(hex, sizeof(hex), "\\u%04X", static_cast<unsigned>(c));
+          out += hex;
+        } else {
+          out += c;
+        }
+    }
+  }
+  out += '"';
+  return out;
+}
+
 std::string SerializeToTOML() {
   std::lock_guard lock(GetRegistryMutex());
   std::string result;
   for (const auto& entry : GetRegistryStorage()) {
     if (entry.getter() != entry.default_value) {
-      if (entry.type == FlagType::String) {
-        result += entry.name + " = \"" + entry.getter() + "\"\n";
-      } else {
-        result += entry.name + " = " + entry.getter() + "\n";
-      }
+      result += entry.name + " = " + TomlValue(entry) + "\n";
     }
   }
   return result;
@@ -555,11 +592,7 @@ std::string SerializeToTOML(std::string_view category) {
   std::string result;
   for (const auto& entry : GetRegistryStorage()) {
     if (entry.category == category && entry.getter() != entry.default_value) {
-      if (entry.type == FlagType::String) {
-        result += entry.name + " = \"" + entry.getter() + "\"\n";
-      } else {
-        result += entry.name + " = " + entry.getter() + "\n";
-      }
+      result += entry.name + " = " + TomlValue(entry) + "\n";  // PARCHE LOCAL - TOML strings
     }
   }
   return result;

@@ -88,6 +88,20 @@ XinputInputDriver::~XinputInputDriver() {
   }
 }
 
+#if REX_PLATFORM_UWP
+// PARCHE LOCAL - UWP: XInput is imported from xinputuap.dll (an app cannot LoadLibrary system DLLs), and the
+// guide button's XInputGetStateEx (ordinal 100) does not exist there.
+#pragma comment(lib, "xinputuap.lib")
+X_STATUS XinputInputDriver::Setup() {
+  XInputGetCapabilities_ = reinterpret_cast<void*>(&XInputGetCapabilities);
+  XInputGetState_ = reinterpret_cast<void*>(&XInputGetState);
+  XInputGetStateEx_ = nullptr;
+  XInputGetKeystroke_ = reinterpret_cast<void*>(&XInputGetKeystroke);
+  XInputSetState_ = reinterpret_cast<void*>(&XInputSetState);
+  XInputEnable_ = reinterpret_cast<void*>(&XInputEnable);
+  return X_STATUS_SUCCESS;
+}
+#else
 X_STATUS XinputInputDriver::Setup() {
   HMODULE module = LoadLibraryW(L"xinput1_4.dll");
   if (!module) {
@@ -124,6 +138,7 @@ X_STATUS XinputInputDriver::Setup() {
 
   return X_STATUS_SUCCESS;
 }
+#endif
 
 void XinputInputDriver::EnumerateDevices(std::vector<DeviceInfo>& out) {
   auto xigc = (decltype(&XInputGetCapabilities))XInputGetCapabilities_;

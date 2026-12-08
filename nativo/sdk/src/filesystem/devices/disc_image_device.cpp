@@ -24,6 +24,13 @@
 
 #include <cerrno>
 #include <vector>
+#elif REX_PLATFORM_UWP
+#include <algorithm>
+#include <vector>
+
+#include <windows.h>
+
+#include <rex/filesystem.h>  // OpenUwpFile
 #endif
 
 namespace rex::filesystem {
@@ -36,11 +43,17 @@ DiscImageDevice::DiscImageDevice(const std::string_view mount_path,
                                  const std::filesystem::path& host_path)
     : Device(mount_path), name_("GDFX"), host_path_(host_path) {}
 
-#if REX_PLATFORM_IOS
+#if REX_DISC_IMAGE_READS
 DiscImageDevice::~DiscImageDevice() {
+#if REX_PLATFORM_IOS
   if (file_descriptor_ >= 0) {
     close(file_descriptor_);
   }
+#else
+  if (file_handle_) {
+    CloseHandle(HANDLE(file_handle_));
+  }
+#endif
 }
 
 // PARCHE LOCAL - iOS
@@ -50,8 +63,28 @@ DiscImageDevice::~DiscImageDevice() {
 // image does not fit mapped. It is read with pread instead: the folder tables when mounting, and each
 // file when the game reads it (DiscImageFile::ReadSync). DiscImageEntry::can_map() is false, so the
 // xex loader reads default.xex into a buffer.
+//
+// PARCHE LOCAL - UWP: the same on the Xbox One, which refused to map the 7.3 GB image of a USB drive
+// ("Disc image could not be mapped", the PC did map it). ReadFile on the handle OpenUwpFile gives.
 bool DiscImageDevice::ReadAt(size_t offset, void* buffer, size_t length) const {
   auto* destino = static_cast<uint8_t*>(buffer);
+#if REX_PLATFORM_UWP
+  // PARCHE LOCAL - UWP: positional reads (OVERLAPPED offset), safe from several threads at once.
+  while (length) {
+    OVERLAPPED donde = {};
+    donde.Offset = DWORD(offset);
+    donde.OffsetHigh = DWORD(uint64_t(offset) >> 32);
+    const DWORD pedir = DWORD(std::min<size_t>(length, 64u << 20));
+    DWORD leidos = 0;
+    if (!ReadFile(HANDLE(file_handle_), destino, pedir, &leidos, &donde) || leidos == 0) {
+      return false;
+    }
+    destino += leidos;
+    offset += leidos;
+    length -= leidos;
+  }
+  return true;
+#else
   while (length) {
     const ssize_t leidos = pread(file_descriptor_, destino, length, off_t(offset));
     if (leidos < 0 && errno == EINTR) {
@@ -65,9 +98,11 @@ bool DiscImageDevice::ReadAt(size_t offset, void* buffer, size_t length) const {
     length -= size_t(leidos);
   }
   return true;
+#endif
 }
 
 bool DiscImageDevice::Initialize() {
+#if REX_PLATFORM_IOS
   file_descriptor_ = open(host_path_.c_str(), O_RDONLY);
   if (file_descriptor_ < 0) {
     REXFS_ERROR("Disc image could not be opened ({})", errno);
@@ -79,6 +114,22 @@ bool DiscImageDevice::Initialize() {
     return false;
   }
   host_size_ = size_t(datos.st_size);
+#else
+  // The same way the launcher checked it: through the broker, or the StorageFile it registered.
+  file_handle_ = rex::filesystem::OpenUwpFile(host_path_, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING);
+  if (file_handle_ == INVALID_HANDLE_VALUE) {
+    file_handle_ = nullptr;
+    REXFS_ERROR("Disc image could not be opened ({})", GetLastError());
+    return false;
+  }
+  LARGE_INTEGER tamano = {};
+  if (!GetFileSizeEx(HANDLE(file_handle_), &tamano)) {
+    REXFS_ERROR("Disc image size unknown ({})", GetLastError());
+    return false;
+  }
+  host_size_ = size_t(tamano.QuadPart);
+  REXFS_INFO("Disc image read from the file, not mapped ({} bytes)", host_size_);
+#endif
 
   ParseState state = {};
   state.size = host_size_;
@@ -128,7 +179,7 @@ bool DiscImageDevice::Initialize() {
 
   return true;
 }
-#endif  // REX_PLATFORM_IOS
+#endif  // REX_DISC_IMAGE_READS
 
 void DiscImageDevice::Dump(string::StringBuffer* string_buffer) {
   auto global_lock = global_critical_region_.Acquire();
@@ -170,7 +221,7 @@ DiscImageDevice::Error DiscImageDevice::Verify(ParseState* state) {
   if (state->size < state->game_offset + (32 * kXESectorSize)) {
     return Error::kErrorReadError;
   }
-#if REX_PLATFORM_IOS
+#if REX_DISC_IMAGE_READS
   uint8_t sector_fs[28];
   if (!ReadAt(state->game_offset + (32 * kXESectorSize), sector_fs, sizeof(sector_fs))) {
     return Error::kErrorReadError;
@@ -200,7 +251,7 @@ bool DiscImageDevice::VerifyMagic(ParseState* state, size_t offset) {
   }
 
   // Simple check to see if the given offset contains the magic value.
-#if REX_PLATFORM_IOS
+#if REX_DISC_IMAGE_READS
   char magia[20];
   return ReadAt(offset, magia, sizeof(magia)) &&
          std::memcmp(magia, "MICROSOFT*XBOX*MEDIA", 20) == 0;
@@ -261,7 +312,7 @@ bool DiscImageDevice::ReadEntry(ParseState* state, const uint8_t* buffer, uint16
         return false;
       }
       // Read child list.
-#if REX_PLATFORM_IOS
+#if REX_DISC_IMAGE_READS
       // Whole sectors, as they sit in the image: the table ends where its last entry ends.
       std::vector<uint8_t> carpeta(rex::round_up(length, kXESectorSize));
       if (!ReadAt(state->game_offset + (sector * kXESectorSize), carpeta.data(), carpeta.size()) ||

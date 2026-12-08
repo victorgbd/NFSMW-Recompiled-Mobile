@@ -24,6 +24,16 @@ option(REXGLUE_ENABLE_FIDELITYFX "Enable optional AMD FidelityFX integration (ex
 option(REXGLUE_ENABLE_TRACY                "Enable Tracy profiler integration" ON)
 option(REXGLUE_ENABLE_PERF_COUNTERS        "Enable lightweight perf counter registry and overlay" ON)
 option(REXGLUE_PLATFORM_SWITCH             "Build for Nintendo Switch (devkitA64 + libnx; set by the toolchain file)" OFF)
+# PARCHE LOCAL - UWP (Xbox One in developer mode, docs/motor-nativo-d3d12.md in NFSMW-Recompiled): a UWP app
+# links against the umbrella WindowsApp.lib and the Store CRT, has no SDL3 (it dropped WinRT) and draws on a
+# CoreWindow; audio through XAudio2, controllers through XInput.
+option(REXGLUE_PLATFORM_UWP                "Build as a UWP app (Xbox One developer mode)" OFF)
+# Platforms whose window, input and audio are not SDL3.
+if(REXGLUE_PLATFORM_SWITCH OR REXGLUE_PLATFORM_UWP)
+    set(REXGLUE_SIN_SDL ON)
+else()
+    set(REXGLUE_SIN_SDL OFF)
+endif()
 # PARCHE LOCAL - iOS: the app can leave out the Xenos GPU emulation plugin (iOS uses only the
 # native renderer, and an app cannot load a plugin it did not link).
 option(REXGLUE_BUILD_XENOS                 "Build the rexgpu-xenos GPU emulation plugin" ON)
@@ -186,6 +196,16 @@ elseif(WIN32)
         message(FATAL_ERROR "Unsupported Windows architecture: ${REX_TARGET_PROCESSOR}")
     endif()
     add_compile_definitions(REX_PLATFORM_WINDOWS=1)
+    if(REXGLUE_PLATFORM_UWP)
+        # Desktop headers, UWP libraries: whatever the code calls that a UWP app may not shows up as an
+        # unresolved symbol. The Store CRT (vcruntime140_app) comes from LIB, set by "vcvarsall x64 store".
+        add_compile_definitions(REX_PLATFORM_UWP=1)
+        set(CMAKE_C_STANDARD_LIBRARIES "-lWindowsApp -loldnames" CACHE STRING "" FORCE)
+        set(CMAKE_CXX_STANDARD_LIBRARIES "-lWindowsApp -loldnames" CACHE STRING "" FORCE)
+        # Its own output folder: sdk/out/win-amd64 belongs to the Win32 build, whose DLLs these would replace.
+        set(REX_PLATFORM "uwp-amd64")
+        add_link_options("LINKER:/APPCONTAINER")
+    endif()
 elseif(ANDROID)
     if(NOT REX_TARGET_PROCESSOR MATCHES "aarch64|ARM64|arm64")
         message(FATAL_ERROR "The Android port currently supports arm64-v8a only (found ${REX_TARGET_PROCESSOR})")
@@ -302,9 +322,10 @@ add_subdirectory(src/audio)
 add_subdirectory(src/graphics)
 add_subdirectory(src/system)
 add_subdirectory(src/kernel)
-if(NOT REXGLUE_PLATFORM_SWITCH AND NOT ANDROID AND NOT IOS)
+if(NOT REXGLUE_PLATFORM_SWITCH AND NOT ANDROID AND NOT IOS AND NOT REXGLUE_PLATFORM_UWP)
     # Host tools. Code generation runs on the PC; a Switch build compiles its
-    # output.
+    # output. PARCHE LOCAL - so does a UWP build: an app-container rexglue.exe would not run outside a
+    # package (the Win32 build regenerates the shared sources).
     add_subdirectory(src/codegen)
     add_subdirectory(src/rexglue)
 endif()

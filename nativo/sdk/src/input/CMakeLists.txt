@@ -31,6 +31,9 @@ target_include_directories(rexinput PUBLIC
 )
 if(REXGLUE_PLATFORM_SWITCH)
     target_sources(rexinput PRIVATE switch/switch_input_driver.cpp)
+elseif(REXGLUE_PLATFORM_UWP)
+    # PARCHE LOCAL - UWP: XInput only.
+    target_sources(rexinput PRIVATE xinput/xinput_input_driver.cpp)
 elseif(WIN32)
     target_sources(rexinput PRIVATE sdl/sdl_input_driver.cpp xinput/xinput_input_driver.cpp)
 else()
@@ -38,6 +41,6 @@ else()
 endif()
 
 target_link_libraries(rexinput PUBLIC rexcore rexui)
-if(NOT REXGLUE_PLATFORM_SWITCH)
+if(NOT REXGLUE_SIN_SDL)  # PARCHE LOCAL - nor UWP
     target_link_libraries(rexinput PUBLIC SDL3::SDL3)
 endif()

@@ -69,6 +69,10 @@
 #ifndef REX_PLATFORM_WIN32
 #define REX_PLATFORM_WIN32 0
 #endif
+// PARCHE LOCAL - UWP (Xbox One developer mode): set by the build (REXGLUE_PLATFORM_UWP), on top of WIN32.
+#ifndef REX_PLATFORM_UWP
+#define REX_PLATFORM_UWP 0
+#endif
 #ifndef REX_PLATFORM_ANDROID
 #define REX_PLATFORM_ANDROID 0
 #endif

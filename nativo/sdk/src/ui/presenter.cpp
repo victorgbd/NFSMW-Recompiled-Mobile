@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #include <rex/assert.h>
@@ -791,6 +793,10 @@ bool Presenter::RefreshGuestOutput(
   }
 
   return is_active;
+}
+
+void Presenter::ReloadGuestOutputPaintConfigFromCVars() {  // PARCHE LOCAL
+  SetGuestOutputPaintConfigFromUIThread(BuildGuestOutputPaintConfigFromCVar());
 }
 
 void Presenter::SetGuestOutputPaintConfigFromUIThread(const GuestOutputPaintConfig& new_config) {
@@ -1620,7 +1626,13 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
   // surface, the existence of `surface_` (which implies that `window_` exists
   // too) must be the condition for a non-null monitor, not just the existence
   // of `window_`.
-#if REX_PLATFORM_WIN32
+#if REX_PLATFORM_UWP
+  // PARCHE LOCAL - UWP: a CoreWindow has no HWND, and MonitorFromWindow gave no monitor, so the UI thread never
+  // painted (InSurfaceOnMonitorFromUIThread) and the launcher stayed blank. The app is always on the only display.
+  // No DXGI output for the UI ticks either: in UWP IDXGIOutput::WaitForVBlank returns at once (measured on PC:
+  // the launcher at 1700 fps); WaitForUITickFromUIThread limits the UI to 60 Hz instead.
+  (void)old_monitor_potentially_disconnected;
+#elif REX_PLATFORM_WIN32
   HMONITOR surface_new_win32_monitor = nullptr;
   if (surface_) {
     HWND hwnd = static_cast<HWND>(window_->GetNativeWindowHandle());
@@ -1677,7 +1689,9 @@ bool Presenter::InSurfaceOnMonitorFromUIThread() const {
   if (!surface_) {
     return false;
   }
-#if REX_PLATFORM_WIN32
+#if REX_PLATFORM_UWP
+  return true;  // PARCHE LOCAL - UWP: see UpdateSurfaceMonitorFromUIThread
+#elif REX_PLATFORM_WIN32
   return surface_win32_monitor_ != nullptr;
 #else
   return true;
@@ -2028,6 +2042,15 @@ void Presenter::WaitForUITickFromUIThread() {
       return;
     }
     if (!AreDXGIUITicksWaitable(dxgi_ui_tick_lock)) {
+#if REX_PLATFORM_UWP
+      // PARCHE LOCAL - UWP: Present does not wait for vsync; without vblank ticks the UI thread would repaint
+      // nonstop (1.3 cores on PC with the launcher open). Limit it to 60 Hz.
+      dxgi_ui_tick_lock.unlock();
+      static thread_local auto siguiente = std::chrono::steady_clock::now();
+      const auto ahora = std::chrono::steady_clock::now();
+      siguiente = std::max(siguiente + std::chrono::microseconds(16667), ahora - std::chrono::milliseconds(50));
+      std::this_thread::sleep_until(siguiente);
+#endif
       return;
     }
     if (dxgi_ui_tick_last_vblank_ > dxgi_ui_tick_last_draw_) {

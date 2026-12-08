@@ -28,6 +28,8 @@
 #include <rex/audio/audio_system.h>
 #if REX_PLATFORM_SWITCH
 #include <rex/audio/switch/switch_audio_system.h>
+#elif REX_PLATFORM_UWP
+#include <rex/audio/xaudio2/xaudio2_audio_system.h>  // PARCHE LOCAL - UWP
 #else
 #include <rex/audio/sdl/sdl_audio_system.h>
 #endif
@@ -235,8 +237,14 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
   // Android puede llegar como URI content:// del selector del sistema, que no
   // es una ruta del sistema de ficheros.
   std::error_code ec_raiz;
+#if REX_PLATFORM_UWP
+  // PARCHE LOCAL - UWP: an image on a USB drive is only reachable through the broker.
+  bool raiz_valida = rex::filesystem::UwpPathExists(paths.game_data_root);
+  (void)ec_raiz;
+#else
   bool raiz_valida = std::filesystem::is_directory(paths.game_data_root, ec_raiz) ||
                      std::filesystem::is_regular_file(paths.game_data_root, ec_raiz);
+#endif
 #if REX_PLATFORM_ANDROID
   raiz_valida =
       raiz_valida || rex::filesystem::IsAndroidContentUri(paths.game_data_root.string());
@@ -321,7 +329,13 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
     // vive DENTRO, y de resolverlo se encarga el VFS en LoadXexImage, unas
     // lineas mas abajo.
     std::error_code ec_xex;
+#if REX_PLATFORM_UWP
+    bool raiz_es_carpeta = false;
+    (void)ec_xex;
+    rex::filesystem::UwpPathExists(paths.game_data_root, &raiz_es_carpeta);
+#else
     const bool raiz_es_carpeta = std::filesystem::is_directory(paths.game_data_root, ec_xex);
+#endif
     auto xex_host = paths.game_data_root / host_tail;
     if (raiz_es_carpeta && !std::filesystem::is_regular_file(xex_host)) {
       auto msg = fmt::format("Entrypoint XEX not found: {}", xex_host.string());
@@ -357,6 +371,8 @@ bool ReXApp::SetupPresentation() {
   config_.gpu_plugin = REXCVAR_GET(gpu_plugin);
 #if REX_PLATFORM_SWITCH
   config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::nx::SwitchAudioSystem);
+#elif REX_PLATFORM_UWP
+  config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::xaudio2::XAudio2AudioSystem);  // PARCHE LOCAL - UWP
 #else
   config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
 #endif

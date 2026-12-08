@@ -28,6 +28,15 @@ if(REXGLUE_PLATFORM_SWITCH)
     list(APPEND REXUI_CORE_SOURCES
         window_switch.cpp
         windowed_app_context_switch.cpp)
+elseif(REXGLUE_PLATFORM_UWP)
+    # PARCHE LOCAL - UWP: CoreWindow and CoreDispatcher instead of SDL3.
+    list(REMOVE_ITEM REXUI_CORE_SOURCES
+        sdl_virtual_key.cpp
+        window_sdl.cpp
+        windowed_app_context_sdl.cpp)
+    list(APPEND REXUI_CORE_SOURCES
+        window_uwp.cpp
+        windowed_app_context_uwp.cpp)
 endif()
 
 # Optional overlay dialogs
@@ -134,7 +143,7 @@ target_link_libraries(rexui PUBLIC
     renderdoc
     imgui::imgui
 )
-if(NOT REXGLUE_PLATFORM_SWITCH)
+if(NOT REXGLUE_SIN_SDL)  # PARCHE LOCAL - nor UWP
     target_link_libraries(rexui PUBLIC SDL3::SDL3)
 endif()
 target_link_libraries(rexui PRIVATE utf8cpp)
@@ -144,8 +153,12 @@ if(REXGLUE_FIDELITYFX_SOURCE_DIR AND EXISTS "${REXGLUE_FIDELITYFX_SOURCE_DIR}/sd
         "${REXGLUE_FIDELITYFX_SOURCE_DIR}/sdk/include"
         "${REXGLUE_FIDELITYFX_SOURCE_DIR}/ffx-api/include"
     )
-    target_compile_definitions(rexui PRIVATE REX_HAS_FIDELITYFX_SDK=1)
 endif()
+# PARCHE LOCAL - REX_HAS_FIDELITYFX_SDK only guards CAS, FSR 1 and SGSR 1, whose shaders come
+# precompiled in shaders/bytecode and shaders/vulkan_spirv; FSR 2/3 (the only thing that calls
+# the SDK) goes under REX_HAS_FIDELITYFX_RUNTIME. Before, without the SDK (Windows, UWP/Xbox), the
+# presenter had only bilinear. PUBLIC so whoever includes presenter.h sees the same layout.
+target_compile_definitions(rexui PUBLIC REX_HAS_FIDELITYFX_SDK=1)
 
 set(REXUI_HAS_FIDELITYFX_RUNTIME OFF)
 if(TARGET amd_fidelityfx_vk)
