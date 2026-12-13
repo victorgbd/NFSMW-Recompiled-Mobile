@@ -91,6 +91,10 @@ void AvisarProgresoAnillo() {
   }
 }
 
+bool AlguienEsperaAnillo() {
+  return g_esperando.load(std::memory_order_relaxed) > 0;
+}
+
 bool EsperarProgresoAnillo(uint32_t visto, std::chrono::microseconds limite) {
   bool avanzo = false;
   {

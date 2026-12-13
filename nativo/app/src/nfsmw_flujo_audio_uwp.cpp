@@ -4,10 +4,10 @@
 
 #include <atomic>
 #include <cstring>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <windows.h>
@@ -26,16 +26,34 @@ struct SDL_AudioStream final : public IXAudio2VoiceCallback {
   IXAudio2MasteringVoice* maestra = nullptr;
   IXAudio2SourceVoice* voz = nullptr;
   std::atomic<int> en_cola{0};
-  // Each submitted block lives until the voice says it has finished with it (OnBufferEnd, in order).
+  /*
+   * Each submitted block lives until the voice says it has finished with THAT block: it travels as the buffer's
+   * pContext and OnBufferEnd frees exactly that one.
+   *
+   * It used to free the front of a queue, assuming blocks end in order. They do not after FlushSourceBuffers
+   * (SDL_ClearAudioStream, when the player skips a cutscene): the pending blocks are removed and get their
+   * OnBufferEnd, but the one playing stays in the voice and ends later. Each of those callbacks freed the front
+   * block, which was the one XAudio2 was still reading, and XAudio2 kept copying from freed memory. When the heap
+   * had already given that page back, the process died with an access violation in memcpy on the XAudio2 thread:
+   * about one boot in five on the Xbox, right after skipping the intro video with Start (2026-12-12; it looked like
+   * a hang because the process froze while the system dumped it, with nothing in the log).
+   */
   std::mutex mutex;
-  std::deque<std::vector<uint8_t>> bloques;
+  std::unordered_set<std::vector<uint8_t>*> vivos;  // submitted and not yet ended (freed when closing)
 
-  void STDMETHODCALLTYPE OnBufferEnd(void*) override {
-    std::lock_guard<std::mutex> guard(mutex);
-    if (!bloques.empty()) {
-      en_cola.fetch_sub(int(bloques.front().size()), std::memory_order_acq_rel);
-      bloques.pop_front();
+  void STDMETHODCALLTYPE OnBufferEnd(void* contexto) override {
+    auto* bloque = static_cast<std::vector<uint8_t>*>(contexto);
+    if (!bloque) {
+      return;
     }
+    {
+      std::lock_guard<std::mutex> guard(mutex);
+      if (!vivos.erase(bloque)) {
+        return;
+      }
+    }
+    en_cola.fetch_sub(int(bloque->size()), std::memory_order_acq_rel);
+    delete bloque;
   }
   void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) override {}
   void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() override {}
@@ -79,18 +97,24 @@ bool SDL_PutAudioStreamData(SDL_AudioStream* flujo, const void* datos, int bytes
   if (!flujo || bytes <= 0) {
     return bytes == 0;
   }
+  auto* bloque =
+      new std::vector<uint8_t>(static_cast<const uint8_t*>(datos), static_cast<const uint8_t*>(datos) + bytes);
   XAUDIO2_BUFFER bufer = {};
+  bufer.AudioBytes = UINT32(bytes);
+  bufer.pAudioData = bloque->data();
+  bufer.pContext = bloque;
   {
     std::lock_guard<std::mutex> guard(flujo->mutex);
-    flujo->bloques.emplace_back(static_cast<const uint8_t*>(datos), static_cast<const uint8_t*>(datos) + bytes);
-    bufer.AudioBytes = UINT32(bytes);
-    bufer.pAudioData = flujo->bloques.back().data();
-    flujo->en_cola.fetch_add(bytes, std::memory_order_acq_rel);
+    flujo->vivos.insert(bloque);
   }
+  flujo->en_cola.fetch_add(bytes, std::memory_order_acq_rel);
   if (FAILED(flujo->voz->SubmitSourceBuffer(&bufer))) {
-    std::lock_guard<std::mutex> guard(flujo->mutex);
+    {
+      std::lock_guard<std::mutex> guard(flujo->mutex);
+      flujo->vivos.erase(bloque);
+    }
     flujo->en_cola.fetch_sub(bytes, std::memory_order_acq_rel);
-    flujo->bloques.pop_back();
+    delete bloque;
     g_error = "SubmitSourceBuffer fallo";
     return false;
   }
@@ -102,7 +126,8 @@ int SDL_GetAudioStreamQueued(SDL_AudioStream* flujo) {
 }
 
 bool SDL_ClearAudioStream(SDL_AudioStream* flujo) {
-  // The flushed buffers still get their OnBufferEnd, which frees them and lowers the count.
+  // The flushed buffers still get their OnBufferEnd, which frees each one and lowers the count; the one playing
+  // is not flushed and ends on its own.
   return flujo && SUCCEEDED(flujo->voz->FlushSourceBuffers());
 }
 
@@ -116,6 +141,10 @@ void SDL_DestroyAudioStream(SDL_AudioStream* flujo) {
   }
   if (flujo->maestra) flujo->maestra->DestroyVoice();
   if (flujo->motor) flujo->motor->Release();
+  // Blocks whose OnBufferEnd never came (the voice is gone, so nobody reads them any more).
+  for (std::vector<uint8_t>* bloque : flujo->vivos) {
+    delete bloque;
+  }
   delete flujo;
 }
 

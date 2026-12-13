@@ -610,6 +610,10 @@ class NfsmwApp : public rex::ReXApp {
     int desde_instantanea = 0;
     bool avisado = false;
     int volcados_pilas = 0;  // logs/pilas_N.txt on PC (nfsmw_perfil_pc.cpp)
+    // "No frames presented" alarm, below.
+    uint64_t swaps_anteriores = 0;
+    int sin_swaps = 0;
+    int volcados_sin_swaps = 0;
 
     while (vigilante_activo_) {
       std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -679,6 +683,38 @@ class NfsmwApp : public rex::ReXApp {
         desde_instantanea = 0;
         REXLOG_DEBUG("[vigilante] instantanea: {} hilos del juego", hilos.size());
         VolcarHilos(hilos, false);
+      }
+
+      /*
+       * NO FRAMES PRESENTED.
+       *
+       * The register signature misses a stall of the renderer alone: the audio threads keep running, so the
+       * signature keeps changing. Here the progress that matters is counted instead: native swaps. After 4 s
+       * without one (once the game has presented something), where the ring is goes out as an error (flushed
+       * at once) and, the first times, the stacks of every thread (logs/pilas_N.txt). Added on 2026-12-12 for
+       * what looked like a hang after skipping the intro on the Xbox and was a crash (logs/fallo_N.txt,
+       * nfsmw_perfil_pc.cpp).
+       */
+      {
+        const uint64_t swaps = nfsmw::nativo::SwapsNativos();
+        if (swaps != swaps_anteriores) {
+          if (sin_swaps >= 4) {
+            REXLOG_WARN("[vigilante] vuelve a presentar despues de {} s sin hacerlo", sin_swaps);
+          }
+          swaps_anteriores = swaps;
+          sin_swaps = 0;
+        } else if (swaps > 0 && nfsmw::nativo::Activo()) {
+          ++sin_swaps;
+          if (sin_swaps >= 4 && (sin_swaps - 4) % 15 == 0) {
+            REXLOG_ERROR("[vigilante] {} s sin presentar ni un fotograma: {}", sin_swaps,
+                         nfsmw::nativo::DiagnosticoAnillo());
+            VolcarHilos(hilos, true);
+            if (volcados_sin_swaps < 2) {
+              ++volcados_sin_swaps;
+              nfsmw::perfil_pc::VolcarPilas("sin presentar");
+            }
+          }
+        }
       }
 
       if (firma != firma_anterior) {

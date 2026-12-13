@@ -157,6 +157,11 @@ REXCVAR_DEFINE_STRING(nfsmw_nativo_api, REX_PLATFORM_UWP ? "d3d12" : "vulkan", "
     .allowed({"vulkan", "gles", "d3d12"})
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(nfsmw_anillo_lectura_por_paquete, true, "NFSMW",
+                    "Renderizador nativo (12/12): mientras el D3D del juego duerme esperando al anillo, el hilo del "
+                    "anillo devuelve el puntero de lectura despues de cada paquete y no solo al final de la tanda")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 REXCVAR_DEFINE_BOOL(nfsmw_nativo_registros_vectoriales, true, "NFSMW",
                     "Renderizador nativo (24/09, build 164): los bloques de registros del anillo se copian de 4 en 4 "
                     "con NEON. Los primeros 200.000 bloques se comprueban contra el camino de siempre y, si uno "
@@ -469,6 +474,35 @@ using Reloj = std::chrono::steady_clock;
 using ContextoSalida = rex::ui::vulkan::VulkanPresenter::VulkanGuestOutputRefreshContext;
 
 std::atomic<uint64_t> g_swaps_nativos{0};  // SwapsNativos(), for the watchdog
+
+/*
+ * Where the ring thread is, for the watchdog's "no frames presented" alarm (DiagnosticoAnillo, nfsmw_app.h).
+ * Only the ring thread writes them, relaxed. Written while chasing what looked like a hang right after skipping
+ * the intro video on the Xbox (2026-12-12): a live dump had caught the ring asleep in a WAIT_REG_MEM on memory
+ * 1FCA5006 (the D3D presentation interval, released by the vblank interrupt: normal, about 10 % of the ring's
+ * time). It turned out to be a crash in the cutscene audio (nfsmw_flujo_audio_uwp.cpp); this stays for real
+ * ring stalls.
+ */
+std::atomic<uint32_t> g_diag_regmem_sondeo{0};
+std::atomic<uint32_t> g_diag_regmem_info{0};
+std::atomic<uint32_t> g_diag_regmem_ref{0};
+std::atomic<uint32_t> g_diag_regmem_mascara{0};
+std::atomic<int64_t> g_diag_regmem_desde_ns{0};  // 0 = not inside a WAIT_REG_MEM
+std::atomic<uint64_t> g_diag_regmem_agotadas{0};
+std::atomic<uint32_t> g_diag_ib{0};       // last indirect buffer entered
+std::atomic<uint32_t> g_diag_ib_palabras{0};
+std::atomic<int32_t> g_diag_profundidad{0};
+std::atomic<uint32_t> g_diag_leido{0};    // ring position (words) at the end of the last batch
+std::atomic<uint32_t> g_diag_escrito{0};  // write pointer seen in the last batch
+std::atomic<uint32_t> g_diag_devuelta{0}; // where the read pointer is returned to the game
+std::atomic<rex::memory::Memory*> g_diag_memoria{nullptr};
+std::atomic<uint32_t> g_diag_dispositivo{0};  // the interrupt callback's user data: the D3D device
+std::atomic<uint64_t> g_diag_vblanks{0};       // vblank interrupts delivered
+std::atomic<uint64_t> g_diag_interrupciones_cp{0};  // PM4_INTERRUPT interrupts delivered
+
+int64_t DiagAhoraNs() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(Reloj::now().time_since_epoch()).count();
+}
 
 /*
  * Adding without a lock in the counters only the ring writes.
@@ -845,6 +879,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     dispatcher_ = dispatcher;
     kernel_state_ = kernel_state;
     memory_ = dispatcher->memory();
+    g_diag_memoria.store(memory_, std::memory_order_release);
     if (!mmio_registrado_) {
       mmio_registrado_ = memory_->AddVirtualMappedRange(kBaseMmio, kMascaraMmio, kTamanoMmio, this,
                                                         &LeerMmio, &EscribirMmio);
@@ -932,6 +967,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   void SetInterruptCallback(uint32_t callback, uint32_t user_data) override {
     callback_datos_.store(user_data, std::memory_order_release);
     callback_.store(callback, std::memory_order_release);
+    g_diag_dispositivo.store(user_data, std::memory_order_relaxed);
     REXLOG_INFO("[nativo] Callback de interrupcion {:08X} ({:08X})", callback, user_data);
   }
 
@@ -1752,6 +1788,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     uint64_t argumentos[] = {fuente, callback_datos_.load(std::memory_order_acquire)};
     dispatcher_->ExecuteInterrupt(hilo->thread_state(), callback, argumentos, 2);
     interrupciones_.fetch_add(1, std::memory_order_relaxed);  // NOTE: also called from BucleVblank (another thread)
+    (fuente == 0 ? g_diag_vblanks : g_diag_interrupciones_cp).fetch_add(1, std::memory_order_relaxed);
     AvisarProgresoAnillo();  // some D3D waits also check the interrupt counter
   }
 
@@ -1900,6 +1937,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       if (escrito == leido) {
         continue;
       }
+      g_diag_escrito.store(escrito, std::memory_order_relaxed);
       ++vueltas_anillo_con_datos_;
       Lector lector;
       lector.base = memory_->TranslatePhysical(base);
@@ -1907,10 +1945,24 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       lector.pos = leido;
       lector.fin = escrito;
       const auto inicio_anillo = Reloj::now();
+      static const bool por_paquete = REXCVAR_GET(nfsmw_anillo_lectura_por_paquete);
       while (lector.Pendientes()) {
         if (!Paquete(lector, 0)) {
           // Partial packet: the rest will arrive with the next CP_RB_WPTR.
           break;
+        }
+        // The game's D3D is asleep waiting for the GPU to read past a point of the ring (sub_82596930 waits
+        // for the segment before last): returning the read pointer now, instead of at the end of the batch,
+        // wakes it as soon as that point is passed. Same order as at the end: deferred copies first.
+        if (por_paquete && lector.Pendientes() && AlguienEsperaAnillo()) {
+          if (destinos_) {
+            destinos_->EsperarSubidas();
+          }
+          if (const uint32_t devolver = lectura_devuelta_.load(std::memory_order_acquire)) {
+            rex::memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(devolver), lector.pos);
+          }
+          AvisarProgresoAnillo();
+          ++lecturas_por_paquete_;
         }
       }
       {
@@ -1928,6 +1980,8 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       if (devolver) {
         rex::memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(devolver), leido);
       }
+      g_diag_leido.store(leido, std::memory_order_relaxed);
+      g_diag_devuelta.store(devolver, std::memory_order_relaxed);
       // After returning it: the game's D3D waits sleep until this notification (nfsmw_espera_anillo.cpp).
       AvisarProgresoAnillo();
     }
@@ -2100,6 +2154,13 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         const auto inicio_regmem = Reloj::now();  // for the "[tiron]" line
         const auto limite = inicio_regmem + kEsperaRegMemMax;
         uint32_t vueltas = 0;
+        g_diag_regmem_sondeo.store(sondeo, std::memory_order_relaxed);
+        g_diag_regmem_info.store(info, std::memory_order_relaxed);
+        g_diag_regmem_ref.store(referencia, std::memory_order_relaxed);
+        g_diag_regmem_mascara.store(mascara, std::memory_order_relaxed);
+        g_diag_regmem_desde_ns.store(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(inicio_regmem.time_since_epoch()).count(),
+            std::memory_order_relaxed);
         for (;;) {
           if (!(info & 0x10) && sondeo == rex::graphics::XE_GPU_REG_COHER_STATUS_HOST &&
               (Registro(sondeo) & UINT32_C(0x80000000))) {
@@ -2112,9 +2173,25 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
           // The real GPU waits; without a GPU some conditions will never be
           // met. The wait is cut short so the ring does not hang.
           if (Reloj::now() >= limite || !activo_.load(std::memory_order_acquire)) {
-            if (esperas_agotadas_.fetch_add(1, std::memory_order_relaxed) == 0) {
-              REXLOG_WARN("[nativo] WAIT_REG_MEM sin cumplirse ({} {:08X} ref {:08X} mascara {:08X})",
-                          (info & 0x10) ? "memoria" : "registro", sondeo, referencia, mascara);
+            esperas_agotadas_.fetch_add(1, std::memory_order_relaxed);
+            /*
+             * Every exhausted wait, at most one line per second (a warning: it is flushed at once, unlike
+             * the info lines). Before, only the first one of the whole session was logged, so a ring that
+             * kept running into 200 ms timeouts looked silent.
+             */
+            const uint64_t agotadas = g_diag_regmem_agotadas.fetch_add(1, std::memory_order_relaxed) + 1;
+            static int64_t siguiente_aviso_ns = 0;  // only the ring thread
+            const int64_t ahora_ns = DiagAhoraNs();
+            if (ahora_ns >= siguiente_aviso_ns) {
+              siguiente_aviso_ns = ahora_ns + 1000000000;
+              REXLOG_WARN("[nativo] WAIT_REG_MEM sin cumplirse ({} {:08X} funcion {} ref {:08X} mascara {:08X}, "
+                          "visto {:08X}; {} agotadas en total), en el indirecto {:08X} ({} palabras, "
+                          "profundidad {}), anillo leido {} escrito {}",
+                          (info & 0x10) ? "memoria" : "registro", sondeo, info & 0x7, referencia, mascara,
+                          valor, agotadas, g_diag_ib.load(std::memory_order_relaxed),
+                          g_diag_ib_palabras.load(std::memory_order_relaxed), profundidad,
+                          g_diag_leido.load(std::memory_order_relaxed),
+                          g_diag_escrito.load(std::memory_order_relaxed));
             }
             break;
           }
@@ -2128,6 +2205,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
          * cannot reuse anything recorded so far. See nfsmw_nativo_vertices_dedupe.h. Relaxed is
          * enough: the same thread reads it.
          */
+        g_diag_regmem_desde_ns.store(0, std::memory_order_relaxed);
         g_sincronizaciones_anillo.fetch_add(1, std::memory_order_relaxed);
         nfsmw::esperas::Sumar(nfsmw::esperas::kAnilloRegMem, NanosegundosDesde(inicio_regmem));
         const uint64_t clave_espera = (uint64_t(info & 0x10) << 32) | sondeo;
@@ -3731,6 +3809,9 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
 
   void BuferIndirecto(uint32_t direccion, uint32_t palabras, int profundidad) {
     SumarSoloAnillo(indirectos_);
+    g_diag_ib.store(direccion, std::memory_order_relaxed);
+    g_diag_ib_palabras.store(palabras, std::memory_order_relaxed);
+    g_diag_profundidad.store(profundidad, std::memory_order_relaxed);
     Lector lector;
     lector.base = memory_->TranslatePhysical(direccion);
     lector.pos = 0;
@@ -4072,11 +4153,14 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         const uint64_t d_migraciones = migraciones_anillo_ - migraciones_anillo_previas_;
         NFSMW_INFORME_SEGUN(diferir_informe, "[nativo] despertares del anillo: {:.0f} escrituras de CP_RB_WPTR/s, {:.0f} vueltas/s, {:.0f} "
                     "con datos/s ({:.2f} escrituras por vuelta con datos), {:.0f} esperas de 4 ms agotadas/s; "
-                    "nucleo {} con {:.0f} migraciones/s ({:.2f} por vuelta)",
+                    "nucleo {} con {:.0f} migraciones/s ({:.2f} por vuelta); {:.0f} lecturas devueltas a mitad de "
+                    "tanda/s",
                     double(d_escrituras) / segundos, double(d_vueltas) / segundos, double(d_con_datos) / segundos,
                     d_con_datos ? double(d_escrituras) / double(d_con_datos) : 0.0, double(d_agotadas) / segundos,
                     nucleo_anillo_, double(d_migraciones) / segundos,
-                    d_vueltas ? double(d_migraciones) / double(d_vueltas) : 0.0);
+                    d_vueltas ? double(d_migraciones) / double(d_vueltas) : 0.0,
+                    double(lecturas_por_paquete_ - lecturas_por_paquete_previas_) / segundos);
+        lecturas_por_paquete_previas_ = lecturas_por_paquete_;
         migraciones_anillo_previas_ = migraciones_anillo_;
         escrituras_wptr_previas_ = escrituras;
         vueltas_anillo_previas_ = vueltas_anillo_;
@@ -4874,6 +4958,8 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   uint64_t vueltas_anillo_ = 0;
   uint64_t vueltas_anillo_previas_ = 0;
   uint64_t vueltas_anillo_con_datos_ = 0;
+  uint64_t lecturas_por_paquete_ = 0;  // read pointers returned in the middle of a batch (a D3D wait was asleep)
+  uint64_t lecturas_por_paquete_previas_ = 0;
   uint64_t vueltas_anillo_con_datos_previas_ = 0;
   uint64_t esperas_anillo_agotadas_ = 0;
   uint64_t esperas_anillo_agotadas_previas_ = 0;
@@ -5217,6 +5303,77 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
 
 uint64_t SwapsNativos() {
   return g_swaps_nativos.load(std::memory_order_relaxed);
+}
+
+std::string DiagnosticoAnillo() {
+  rex::memory::Memory* memoria = g_diag_memoria.load(std::memory_order_acquire);
+  const auto fisica32 = [memoria](uint32_t direccion) -> uint32_t {
+    uint32_t v = 0;
+    std::memcpy(&v, memoria->TranslatePhysical(direccion & ~uint32_t(0x3)), sizeof(v));
+    return xenos::GpuSwap(v, static_cast<xenos::Endian>(direccion & 0x3));
+  };
+  const auto virtual32 = [memoria](uint32_t direccion) -> uint32_t {
+    uint32_t v = 0;
+    std::memcpy(&v, memoria->TranslateVirtual(direccion), sizeof(v));
+    return __builtin_bswap32(v);
+  };
+  std::string s = fmt::format("swaps {}, progreso del anillo {}, alguien espera al anillo {}; anillo leido {} "
+                              "escrito {}",
+                              g_swaps_nativos.load(std::memory_order_relaxed), ProgresoAnillo(),
+                              AlguienEsperaAnillo() ? "si" : "no", g_diag_leido.load(std::memory_order_relaxed),
+                              g_diag_escrito.load(std::memory_order_relaxed));
+  const uint32_t devuelta = g_diag_devuelta.load(std::memory_order_relaxed);
+  if (memoria && devuelta) {
+    s += fmt::format(" (devuelto al juego {})", fisica32(devuelta));
+  }
+  s += fmt::format("; ultimo indirecto {:08X} ({} palabras, profundidad {})",
+                   g_diag_ib.load(std::memory_order_relaxed), g_diag_ib_palabras.load(std::memory_order_relaxed),
+                   g_diag_profundidad.load(std::memory_order_relaxed));
+  const int64_t desde = g_diag_regmem_desde_ns.load(std::memory_order_relaxed);
+  const uint32_t sondeo = g_diag_regmem_sondeo.load(std::memory_order_relaxed);
+  const uint32_t info = g_diag_regmem_info.load(std::memory_order_relaxed);
+  if (desde) {
+    s += fmt::format("; DENTRO de WAIT_REG_MEM desde hace {:.1f} ms: {} {:08X} funcion {} ref {:08X} mascara {:08X}",
+                     double(DiagAhoraNs() - desde) / 1e6, (info & 0x10) ? "memoria" : "registro", sondeo,
+                     info & 0x7, g_diag_regmem_ref.load(std::memory_order_relaxed),
+                     g_diag_regmem_mascara.load(std::memory_order_relaxed));
+  } else {
+    s += fmt::format("; fuera de WAIT_REG_MEM (la ultima: {} {:08X})", (info & 0x10) ? "memoria" : "registro",
+                     sondeo);
+  }
+  if (memoria && (info & 0x10) && sondeo) {
+    s += fmt::format(", ahora vale {:08X}", fisica32(sondeo));
+  }
+  s += fmt::format("; {} WAIT_REG_MEM agotadas; interrupciones entregadas: {} vblank, {} del anillo",
+                   g_diag_regmem_agotadas.load(std::memory_order_relaxed),
+                   g_diag_vblanks.load(std::memory_order_relaxed),
+                   g_diag_interrupciones_cp.load(std::memory_order_relaxed));
+  /*
+   * The D3D presentation interval (sub_82598868 -> sub_82597840 -> callback sub_82598798, released by the
+   * vblank branch of the interrupt handler sub_82597960): the GPU waits for scratch+4 to go back to 0.
+   * dev+15600 vblanks counted, +15604 vblank of the last release, +15608 vblanks still to wait, +15612 callbacks.
+   * scratch (dev+10388): +0 pending CPU bits, +4 the presentation word, +16/+20 callback and its context.
+   */
+  const uint32_t dispositivo = g_diag_dispositivo.load(std::memory_order_relaxed);
+  if (memoria && dispositivo) {
+    const uint32_t scratch = virtual32(dispositivo + 10388);
+    s += fmt::format("; D3D {:08X}: vblanks {} ultima liberacion {} quedan {} retrollamadas {} vblank_cb {:08X}",
+                     dispositivo, virtual32(dispositivo + 15600), virtual32(dispositivo + 15604),
+                     int32_t(virtual32(dispositivo + 15608)), virtual32(dispositivo + 15612),
+                     virtual32(dispositivo + 15596));
+    if (scratch) {
+      s += fmt::format("; scratch {:08X}: +0 {:08X} +4 {:08X} +16 {:08X} +20 {:08X}", scratch, virtual32(scratch),
+                       virtual32(scratch + 4), virtual32(scratch + 16), virtual32(scratch + 20));
+    }
+  }
+  if (memoria) {
+    // The frame handoff (nfsmw_espera_fotograma.cpp): flag 0x82A2CF40 and the command list 0x82909650.
+    s += fmt::format("; relevo: bandera {} lista +0 {} +4 {} +8 {} +12 {}", virtual32(0x82A2CF40),
+                     virtual32(0x82909650), virtual32(0x82909654),
+                     *static_cast<const uint8_t*>(memoria->TranslateVirtual(0x82909658)),
+                     virtual32(0x8290965C));
+  }
+  return s;
 }
 
 bool Activo() {

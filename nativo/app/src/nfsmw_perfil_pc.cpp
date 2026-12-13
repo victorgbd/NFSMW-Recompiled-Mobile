@@ -5,6 +5,7 @@
 // there are only system calls; samples go to a vector whose capacity was reserved beforehand.
 
 #include "nfsmw_perfil_pc.h"
+#include "nfsmw_nativo_sistema.h"
 
 #if defined(_WIN32)
 
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -38,6 +40,16 @@ REXCVAR_DEFINE_INT32(nfsmw_perfil_pc_duracion_s, 20, "NFSMW",
                      "PC: segundos de muestreo de nfsmw_perfil_pc_desde_s")
     .range(1, 600)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+/*
+ * Heartbeat, for when the log stops at once and for good (not even the warnings, which are flushed immediately,
+ * nor the 10 s [carga] line). This thread writes to its own file (logs/latido.txt) without going through the
+ * log: if it stops at the same moment as the log, the whole process stopped (on the Xbox, 2026-12-12, that was a
+ * crash: see the report below); if it goes on, the log is what got stuck. When the native renderer stops
+ * presenting for 4 s it also dumps the stacks (logs/pilas_N.txt), again without logging first.
+ */
+REXCVAR_DEFINE_INT32(nfsmw_latido_ms, 0, "NFSMW",
+                     "Solo pruebas: cada cuantos ms escribir una linea en logs/latido.txt sin pasar por el "
+                     "log (0 = nunca)");
 REXCVAR_DEFINE_INT32(nfsmw_perfil_pc_pilas_s, 0, "NFSMW",
                      "PC: volcar las pilas de todos los hilos en este segundo de vida del proceso (0 = nunca; "
                      "solo pruebas). Deja logs/pilas_N.txt; el vigilante tambien vuelca al ver el juego parado")
@@ -76,6 +88,7 @@ struct Muestra {
 std::atomic<bool> g_parar{false};
 std::thread g_hilo;
 std::thread g_hilo_pilas;
+std::thread g_hilo_latido;
 std::mutex g_volcado_mutex;
 int g_volcados = 0;  // con g_volcado_mutex
 
@@ -575,8 +588,174 @@ void VolcarPilas(const char* motivo) {
   }
 }
 
+void BucleLatido(int cada_ms) {
+  const std::filesystem::path ruta = CarpetaSalida() / "latido.txt";
+  std::error_code ec;
+  std::filesystem::create_directories(ruta.parent_path(), ec);
+  std::FILE* f = _wfopen(ruta.c_str(), L"wb");
+  if (!f) {
+    return;
+  }
+  uint64_t swaps_anteriores = 0;
+  double desde = 0.0;  // lifetime when the swaps stopped moving
+  bool volcado = false;
+  while (!g_parar.load()) {
+    Sleep(DWORD(cada_ms));
+    const double vida = SegundosDeVida();
+    const uint64_t swaps = nfsmw::nativo::SwapsNativos();
+    if (swaps != swaps_anteriores) {
+      swaps_anteriores = swaps;
+      desde = vida;
+    }
+    const std::string estado = nfsmw::nativo::DiagnosticoAnillo();
+    std::fprintf(f, "%.2f s | %s\n", vida, estado.c_str());
+    std::fflush(f);
+    if (!volcado && swaps > 0 && vida - desde >= 4.0) {
+      volcado = true;
+      std::fprintf(f, "%.2f s | 4 s sin presentar: pilas volcadas\n", vida);
+      std::fflush(f);
+      VolcarPilas("latido: 4 s sin presentar");
+    }
+  }
+  std::fclose(f);
+}
+
+/*
+ * Crash report, without the log (logs/fallo_N.txt next to rex.log on UWP).
+ *
+ * On the Xbox a crash leaves nothing: no line in rex.log, no WER report, no dump in the portal. What is seen is the
+ * process frozen at 0 % CPU with its working set growing (WER reading it), Dev Home showing the app as "Not
+ * running", and then the process gone. This is the last handler in the vectored chain (the SDK's MMIO handler and
+ * the floating point one in nfsmw_pc_coma_flotante.cpp go first and take what is theirs) plus the unhandled
+ * exception filter. It writes with CreateFile2/WriteFile and a fixed buffer: the heap or the log lock may be what
+ * broke. The stack is a raw scan (every value that falls inside a module), symbolized offline with the map.
+ */
+wchar_t g_ruta_fallo[MAX_PATH] = {};
+std::atomic<int> g_fallos{0};
+
+void EscribirFallo(const char* origen, EXCEPTION_POINTERS* ex) {
+  const int numero = g_fallos.fetch_add(1) + 1;
+  if (numero > 4 || !g_ruta_fallo[0]) {
+    return;
+  }
+  wchar_t ruta[MAX_PATH + 16];
+  _snwprintf_s(ruta, _TRUNCATE, L"%s%d.txt", g_ruta_fallo, numero);
+  HANDLE f = CreateFile2(ruta, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, nullptr);
+  if (f == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  static char buf[256];
+  const auto escribir = [f](const char* texto) {
+    DWORD escritos = 0;
+    WriteFile(f, texto, DWORD(std::strlen(texto)), &escritos, nullptr);
+  };
+  const auto modulo_de = [](uint64_t direccion, char* nombre, size_t tam, uint64_t& base) -> bool {
+    HMODULE m = nullptr;
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCSTR>(uintptr_t(direccion)), &m) ||
+        !m) {
+      return false;
+    }
+    char ruta_modulo[MAX_PATH] = "?";
+    GetModuleFileNameA(m, ruta_modulo, MAX_PATH);
+    const char* barra = std::strrchr(ruta_modulo, '\\');
+    strncpy_s(nombre, tam, barra ? barra + 1 : ruta_modulo, _TRUNCATE);
+    base = uint64_t(uintptr_t(m));
+    return true;
+  };
+  char nombre[96];
+  uint64_t base = 0;
+  std::snprintf(buf, sizeof(buf), "#fallo;%s;%.2f s de vida;hilo %lu\n", origen, SegundosDeVida(),
+                GetCurrentThreadId());
+  escribir(buf);
+  if (ex && ex->ExceptionRecord) {
+    const EXCEPTION_RECORD& r = *ex->ExceptionRecord;
+    const uint64_t dir = uint64_t(uintptr_t(r.ExceptionAddress));
+    if (modulo_de(dir, nombre, sizeof(nombre), base)) {
+      std::snprintf(buf, sizeof(buf), "codigo %08lX en %s+%llX (banderas %lX)", r.ExceptionCode, nombre,
+                    (unsigned long long)(dir - base), r.ExceptionFlags);
+    } else {
+      std::snprintf(buf, sizeof(buf), "codigo %08lX en %llX (banderas %lX)", r.ExceptionCode,
+                    (unsigned long long)dir, r.ExceptionFlags);
+    }
+    escribir(buf);
+    for (DWORD i = 0; i < r.NumberParameters && i < 4; ++i) {
+      std::snprintf(buf, sizeof(buf), " p%lu=%llX", i, (unsigned long long)r.ExceptionInformation[i]);
+      escribir(buf);
+    }
+    escribir("\n");
+  }
+  if (ex && ex->ContextRecord) {
+    const CONTEXT& c = *ex->ContextRecord;
+    std::snprintf(buf, sizeof(buf),
+                  "rip=%llX rsp=%llX rax=%llX rbx=%llX rcx=%llX rdx=%llX rsi=%llX rdi=%llX r8=%llX r9=%llX\n",
+                  c.Rip, c.Rsp, c.Rax, c.Rbx, c.Rcx, c.Rdx, c.Rsi, c.Rdi, c.R8, c.R9);
+    escribir(buf);
+    std::snprintf(buf, sizeof(buf), "r10=%llX r11=%llX r12=%llX r13=%llX r14=%llX r15=%llX rbp=%llX\n", c.R10,
+                  c.R11, c.R12, c.R13, c.R14, c.R15, c.Rbp);
+    escribir(buf);
+    // Raw stack scan of this thread (the one that crashed), up to the end of the stack region or 48 KB.
+    MEMORY_BASIC_INFORMATION region{};
+    if (VirtualQuery(reinterpret_cast<LPCVOID>(uintptr_t(c.Rsp)), &region, sizeof(region))) {
+      const uint64_t fin = std::min<uint64_t>(uint64_t(uintptr_t(region.BaseAddress)) + region.RegionSize,
+                                              c.Rsp + 48 * 1024);
+      int vistos = 0;
+      for (uint64_t p = c.Rsp & ~uint64_t(7); p + 8 <= fin && vistos < 80; p += 8) {
+        const uint64_t v = *reinterpret_cast<const uint64_t*>(uintptr_t(p));
+        if (v < 0x10000 || !modulo_de(v, nombre, sizeof(nombre), base)) {
+          continue;
+        }
+        std::snprintf(buf, sizeof(buf), "pila +%llX: %s+%llX\n", (unsigned long long)(p - c.Rsp), nombre,
+                      (unsigned long long)(v - base));
+        escribir(buf);
+        ++vistos;
+      }
+    }
+  }
+  FlushFileBuffers(f);
+  CloseHandle(f);
+}
+
+LONG CALLBACK UltimoManejador(EXCEPTION_POINTERS* ex) {
+  const DWORD codigo = ex->ExceptionRecord->ExceptionCode;
+  // Only errors (0xC...), and not the ones the CRT or debuggers use as signals.
+  if ((codigo & 0xF0000000u) == 0xC0000000u && codigo != 0xC0000008u /* invalid handle on close */) {
+    EscribirFallo("excepcion (primera oportunidad, nadie antes la atendio)", ex);
+  }
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+LONG WINAPI FiltroSinManejar(EXCEPTION_POINTERS* ex) {
+  EscribirFallo("excepcion sin manejar", ex);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void AlAbortar(int) {
+  EscribirFallo("abort()", nullptr);
+}
+
+void InstalarInformeDeFallos() {
+  static bool instalado = false;
+  if (instalado) {
+    return;
+  }
+  instalado = true;
+  const std::filesystem::path carpeta = CarpetaSalida();
+  std::error_code ec;
+  std::filesystem::create_directories(carpeta, ec);
+  wcsncpy_s(g_ruta_fallo, (carpeta / "fallo_").c_str(), _TRUNCATE);
+  AddVectoredExceptionHandler(0, &UltimoManejador);
+  SetUnhandledExceptionFilter(&FiltroSinManejar);
+  std::signal(SIGABRT, &AlAbortar);
+}
+
 void Arrancar() {
   g_parar.store(false);
+  InstalarInformeDeFallos();
+  const int latido_ms = REXCVAR_GET(nfsmw_latido_ms);
+  if (latido_ms > 0 && !g_hilo_latido.joinable()) {
+    g_hilo_latido = std::thread(BucleLatido, std::max(latido_ms, 50));
+  }
   const int pilas_s = REXCVAR_GET(nfsmw_perfil_pc_pilas_s);
   if (pilas_s > 0 && !g_hilo_pilas.joinable()) {
     g_hilo_pilas = std::thread([pilas_s] {
@@ -621,6 +800,9 @@ void Parar() {
   }
   if (g_hilo_pilas.joinable()) {
     g_hilo_pilas.join();
+  }
+  if (g_hilo_latido.joinable()) {
+    g_hilo_latido.join();
   }
 }
 
