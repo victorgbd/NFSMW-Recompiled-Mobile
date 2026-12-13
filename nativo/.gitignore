@@ -27,6 +27,8 @@ uwp/Assets/
 
 # --- Build output -------------------------------------------------------------
 out/
+# UWP PGO profile (tools/compilar_uwp.bat usar): 17 MB, tied to the code it was taken on; retake it on the console
+pgo/
 build/
 *.nro
 *.nacp

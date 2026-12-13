@@ -66,3 +66,75 @@ __attribute__((constructor)) void IniciarPgo() {
 }  // namespace
 
 #endif
+
+// UWP (Xbox One): clang's instrumentation (NFSMW_PGO_UWP=generar). The app is closed from the Device Portal or
+// the console's menu, not with exit(), so the profile cannot wait for the end either. Tests go through the
+// portal: a thread looks every second for two files that are uploaded to LocalState (the folder of rex.log):
+//   pgo_reiniciar.txt  resets the counters (when the race starts: loads and menus are left out);
+//   pgo_volcar.txt     writes them to LocalState\pgo\nfsmw_N.profraw.
+// Each file is deleted once seen. The profraw files are merged on the PC with llvm-profdata merge.
+#if defined(NFSMW_PGO_GENERAR_UWP)
+
+#include <rex/cvar.h>
+#include <rex/filesystem.h>
+#include <rex/logging.h>
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <thread>
+
+extern "C" {
+int __llvm_profile_write_file(void);
+void __llvm_profile_set_filename(const char* nombre);
+void __llvm_profile_reset_counters(void);
+}
+
+namespace {
+
+std::filesystem::path CarpetaLocal() {
+  const std::string registro = rex::cvar::GetFlagByName("log_file");
+  return registro.empty() ? rex::filesystem::GetExecutableFolder()
+                          : std::filesystem::path(rex::to_path(registro)).parent_path();
+}
+
+bool Consumir(const std::filesystem::path& ruta) {
+  std::error_code error;
+  if (!std::filesystem::exists(ruta, error)) {
+    return false;
+  }
+  std::filesystem::remove(ruta, error);
+  return true;
+}
+
+void HiloPgoUwp() {
+  for (int volcado = 1;;) {
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    const std::filesystem::path carpeta = CarpetaLocal();
+    if (Consumir(carpeta / "pgo_reiniciar.txt")) {
+      __llvm_profile_reset_counters();
+      REXLOG_INFO("[pgo] contadores a cero");
+    }
+    if (Consumir(carpeta / "pgo_volcar.txt")) {
+      std::error_code error;
+      std::filesystem::create_directories(carpeta / "pgo", error);
+      const std::string ruta = (carpeta / "pgo" / ("nfsmw_" + std::to_string(volcado) + ".profraw")).string();
+      __llvm_profile_set_filename(ruta.c_str());
+      const auto antes = std::chrono::steady_clock::now();
+      const int resultado = __llvm_profile_write_file();
+      const double ms =
+          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - antes).count();
+      REXLOG_INFO("[pgo] volcado {} en {} ({:.0f} ms, resultado {})", volcado, ruta, ms, resultado);
+      ++volcado;
+    }
+  }
+}
+
+// A static object's constructor: the thread starts before main and only reads the cvars once it runs.
+struct IniciarPgoUwp {
+  IniciarPgoUwp() { std::thread(HiloPgoUwp).detach(); }
+} g_iniciar_pgo_uwp;
+
+}  // namespace
+
+#endif

@@ -22,7 +22,7 @@
 #
 # Versión: por defecto 0.1.<días desde 2026>.<minuto del día>, siempre creciente. Windows no deja volver a registrar
 # la misma versión si cambia el manifiesto, y desinstalar borraría LocalState (con el juego copiado).
-param([switch]$Registrar, [switch]$Firmar, [switch]$SinBiblioteca, [switch]$SinSemilla, [string]$Version = "")
+param([switch]$Registrar, [switch]$Firmar, [switch]$SinBiblioteca, [switch]$SinSemilla, [string]$Version = "", [string]$Salida = "")
 if (-not $Version) {
   $ahora = Get-Date
   $dias = [int]($ahora.Date - (Get-Date -Year 2026 -Month 1 -Day 1).Date).TotalDays
@@ -31,7 +31,8 @@ if (-not $Version) {
 
 $ErrorActionPreference = "Stop"
 $nativo = Split-Path $PSScriptRoot -Parent
-$salida = Join-Path $nativo "out\uwp"
+# -Salida: otra carpeta de compilacion (out\uwp_pgo, la instrumentada de PGO); el certificado sigue siendo el de out\uwp.
+$salida = if ($Salida) { (Resolve-Path $Salida).Path } else { Join-Path $nativo "out\uwp" }
 $paquete = Join-Path $salida "paquete"
 $kits = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64"
 
@@ -134,8 +135,8 @@ if ($Firmar) {
   $msix = Join-Path $salida "nfsmw.msix"
   & (Join-Path $kits "makeappx.exe") pack /o /d $paquete /p $msix | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "makeappx fallo" }
-  $pfx = Join-Path $salida "nfsmw.pfx"
-  $cer = Join-Path $salida "nfsmw.cer"
+  $pfx = Join-Path $nativo "out\uwp\nfsmw.pfx"
+  $cer = Join-Path $nativo "out\uwp\nfsmw.cer"
   if (-not (Test-Path $pfx)) {
     # El sujeto tiene que ser el Publisher del manifiesto.
     $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=NFSMW-Recompiled" -KeyUsage DigitalSignature `

@@ -291,6 +291,57 @@ if(WIN32)
     endif()
 endif()
 
+# UWP (Xbox One): profile-guided optimization (PGO) with clang's instrumentation, in two builds.
+#   generar: instrumented build (tools/compilar_uwp.bat generar, in out/uwp_pgo). The counters are written to
+#            LocalState\pgo\nfsmw.profraw when pgo_volcar.txt shows up in LocalState, and reset when
+#            pgo_reiniciar.txt does (src/nfsmw_pgo.cpp): that way the profile covers only the race.
+#   usar:    tools/compilar_uwp.bat usar, with the merged profile in pgo/uwp/nfsmw.profdata (llvm-profdata merge).
+# The game code and ours; not the SDK (rexruntime.dll, which barely shows up in the console profiles).
+# -nostdlib in CMake's link command leaves out the profile runtime, so it goes in explicitly; it asks for the
+# static CRT (libcmt), which a UWP app does not use.
+set(NFSMW_PGO_UWP "" CACHE STRING "UWP: optimizacion por perfil: vacio, generar o usar")
+if(REXGLUE_PLATFORM_UWP AND NFSMW_PGO_UWP)
+    get_filename_component(NFSMW_PGO_UWP_DATOS "${CMAKE_CURRENT_SOURCE_DIR}/../pgo/uwp/nfsmw.profdata" ABSOLUTE)
+    if(NFSMW_PGO_UWP STREQUAL "generar")
+        set(NFSMW_PGO_UWP_OPCIONES -fprofile-instr-generate)
+        get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        file(GLOB NFSMW_PGO_UWP_RUNTIME "${_llvm_bin}/../lib/clang/*/lib/windows/clang_rt.profile-x86_64.lib")
+        if(NOT NFSMW_PGO_UWP_RUNTIME)
+            message(FATAL_ERROR "No encuentro clang_rt.profile-x86_64.lib junto a ${CMAKE_CXX_COMPILER}")
+        endif()
+        list(GET NFSMW_PGO_UWP_RUNTIME 0 NFSMW_PGO_UWP_RUNTIME)
+        target_link_libraries(nfsmw PRIVATE "${NFSMW_PGO_UWP_RUNTIME}")
+        target_link_options(nfsmw PRIVATE "LINKER:/nodefaultlib:libcmt.lib")
+        target_compile_definitions(nfsmw PRIVATE NFSMW_PGO_GENERAR_UWP=1)
+    elseif(NFSMW_PGO_UWP STREQUAL "usar")
+        if(NOT EXISTS "${NFSMW_PGO_UWP_DATOS}")
+            message(FATAL_ERROR "NFSMW_PGO_UWP=usar sin perfil: falta ${NFSMW_PGO_UWP_DATOS}")
+        endif()
+        # A function whose code changed since the profile only loses its profile (a warning, not an error).
+        set(NFSMW_PGO_UWP_OPCIONES "-fprofile-instr-use=${NFSMW_PGO_UWP_DATOS}" -Wno-profile-instr-unprofiled
+                                   -Wno-profile-instr-out-of-date -Wno-backend-plugin)
+    else()
+        message(FATAL_ERROR "NFSMW_PGO_UWP tiene que ser vacio, generar o usar (es '${NFSMW_PGO_UWP}')")
+    endif()
+    foreach(objetivo nfsmw_recomp nfsmw)
+        if(TARGET ${objetivo})
+            target_compile_options(${objetivo} PRIVATE ${NFSMW_PGO_UWP_OPCIONES})
+        endif()
+    endforeach()
+endif()
+
+# UWP: ThinLTO on the game code and ours (not the SDK). Inlining across the 129 files of translated code needs the
+# direct calls of tools/llamadas_directas.py: a call to the weak alias sub_X cannot be inlined.
+option(NFSMW_LTO_UWP "UWP: ThinLTO en el codigo del juego y de la app" OFF)
+if(REXGLUE_PLATFORM_UWP AND NFSMW_LTO_UWP)
+    foreach(objetivo nfsmw_recomp nfsmw)
+        if(TARGET ${objetivo})
+            target_compile_options(${objetivo} PRIVATE -flto=thin)
+        endif()
+    endforeach()
+    target_link_options(nfsmw PRIVATE -flto=thin "LINKER:/opt:lldltojobs=6")
+endif()
+
 # PC build with the SDK as a subdirectory (tools/pc/construir_pc.bat):
 # rex_app.cpp includes imgui.h and rexruntime links imgui privately, so its
 # include path does not reach the executable. On Switch rexglue_switch.cmake handles it, and with
