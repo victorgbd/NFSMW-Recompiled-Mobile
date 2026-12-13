@@ -56,9 +56,13 @@ REXCVAR_DEFINE_INT32(nfsmw_log_carga_s, REX_PLATFORM_UWP ? 10 : 0, "Graficos",
  *   2 = also, every other thread of the process (by default) on the remaining usable cores, so that they leave the
  *       module to the three. Includes the fourth heavy thread (F80000B4), audio, the interface and the D3D12 copy
  *       workers: 2 cores for all of them.
+ * Measured on the One (12/12, the same race with the AI driving, two runs each): mode 0 42.4 fps, mode 1 45.8 and
+ * 45.6, mode 2 47.1 and 46.5. Mode 2 is the default. Pinning each of the three to a core of its own was worse
+ * (42.3): threads created before SetProcessDefaultCpuSets keep every core and take it from the pinned thread,
+ * which cannot move.
  * Logged when each thread is placed ("[carga] afinidad").
  */
-REXCVAR_DEFINE_INT32(nfsmw_afinidad_hilos, REX_PLATFORM_UWP ? 1 : 0, "NFSMW",
+REXCVAR_DEFINE_INT32(nfsmw_afinidad_hilos, REX_PLATFORM_UWP ? 2 : 0, "NFSMW",
                      "Xbox (07/12): 0 = Windows reparte los hilos como quiere; 1 = el Main XThread, el hilo que "
                      "prepara el fotograma y el del anillo en el mismo modulo de L2 (nucleos 4-7 de la One); 2 = "
                      "ademas, el resto de hilos del proceso en los demas nucleos (2-3)")

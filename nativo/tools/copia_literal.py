@@ -48,10 +48,25 @@ COPIES = [
     ('CopiaBucle', 'sub_82454B50', {
         'sub_82452730': 'NFSMW_BUCLE_LLAMAR(ctx, base);',
     }, None),
+    ('CopiaMaterialDibujo', 'sub_82451558', {
+        'sub_8244F2E0': 'NFSMW_MD_LLAMAR(ctx, base, kF2E0);',
+        'sub_8244F1F0': 'NFSMW_MD_LLAMAR(ctx, base, kF1F0);',
+        'sub_82449618': 'NFSMW_MD_LLAMAR(ctx, base, k9618);',
+        'sub_82449360': 'NFSMW_MD_LLAMAR(ctx, base, k9360);',
+        'sub_82450F88': 'NFSMW_MD_LLAMAR(ctx, base, k0F88);',
+        'sub_824511E8': 'NFSMW_MD_LLAMAR(ctx, base, k11E8);',
+        'sub_8243AF58': 'NFSMW_MD_LLAMAR(ctx, base, kAF58);',
+        'sub_8243B020': 'NFSMW_MD_LLAMAR(ctx, base, kB020);',
+        'sub_82449988': 'NFSMW_MD_LLAMAR(ctx, base, k9988);',
+        'sub_82449C00': 'NFSMW_MD_LLAMAR(ctx, base, kC00);',
+    }, 'NFSMW_MD_INDIRECTA'),
 ]
 
 # number of indirect calls rewritten in each copy
-INDIRECT = {'CopiaOriginal': 2, 'CopiaDibujo': 1}
+INDIRECT = {'CopiaOriginal': 2, 'CopiaDibujo': 1, 'CopiaMaterialDibujo': 13}
+
+# calls made more than once in a copy (the rest are made exactly once)
+REPEATED = {'CopiaMaterialDibujo': {'sub_8244F2E0': 5, 'sub_8244F1F0': 5, 'sub_82449618': 3, 'sub_82449360': 2}}
 
 
 def find_functions(generated):
@@ -84,7 +99,8 @@ def build_copy(body, calls, indirect_macro, name):
                 indirect += 1
                 line = f'{indent}{indirect_macro}(ctx, base, {m.group(1)});'
         lines.append(line)
-    missing = [target for target, count in seen.items() if count != 1]
+    expected = REPEATED.get(name, {})
+    missing = [target for target, count in seen.items() if count != expected.get(target, 1)]
     if missing or indirect != INDIRECT.get(name, 0):
         raise SystemExit(f'{name}: the generated code does not match (calls {missing}, indirect {indirect})')
     return ('template <class Llamadas>\n'
@@ -127,6 +143,8 @@ def main():
     for name, function, calls, indirect_macro in COPIES:
         function = translate(function, table)
         calls = {translate(target, table): text for target, text in calls.items()}
+        if name in REPEATED:
+            REPEATED[name] = {translate(target, table): count for target, count in REPEATED[name].items()}
         if function not in functions:
             raise SystemExit(f'{function} not found in {generated}')
         text = build_copy(functions[function], calls, indirect_macro, name)

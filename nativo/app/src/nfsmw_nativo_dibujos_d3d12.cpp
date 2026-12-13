@@ -48,6 +48,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#if defined(__SSE4_1__)
+#include <smmintrin.h>
+#endif
 
 // See nfsmw_shader_library.cpp: xxHash with memcpy reads.
 #undef XXH_FORCE_MEMORY_ACCESS
@@ -178,11 +181,98 @@ void CopiarPalabras(const uint8_t* origen, uint8_t* destino, uint32_t palabras, 
   }
 }
 
-// 16-bit indices, byte-swapped or not, with their minimum and maximum.
-void IndicesDe16(const uint8_t* datos, uint32_t cuenta, uint16_t* salida, bool girar, uint32_t& minimo,
-                 uint32_t& maximo) {
+// The vertex copies of a submission (nfsmw_nativo_dedupe_vertices): guest range -> upload address. Open addressing
+// in a fixed table, emptied in O(1) with a generation number: it is looked up for every vertex binding of every
+// draw (~2,500 draws per frame) and emptied at every submission. std::unordered_map cost a bucket and a node per
+// lookup (two dependent cache misses) and walked all its nodes to empty itself. When it is three quarters full,
+// new copies are no longer recorded (they are just not reused: same result, more bytes uploaded).
+class TablaCopias {
+ public:
+  TablaCopias() : ranuras_(kRanuras) {}
+  void Vaciar() {
+    usadas_ = 0;
+    if (++generacion_ == 0) {  // after 2^32 submissions: the old marks could look current
+      for (Ranura& r : ranuras_) r.generacion = 0;
+      generacion_ = 1;
+    }
+  }
+  D3D12_GPU_VIRTUAL_ADDRESS Buscar(uint64_t clave) const {
+    for (uint32_t i = Inicio(clave);; i = (i + 1) & (kRanuras - 1)) {
+      const Ranura& r = ranuras_[i];
+      if (r.generacion != generacion_) return 0;
+      if (r.clave == clave) return r.gpu;
+    }
+  }
+  void Poner(uint64_t clave, D3D12_GPU_VIRTUAL_ADDRESS gpu) {
+    if (usadas_ >= kRanuras / 4 * 3) return;
+    for (uint32_t i = Inicio(clave);; i = (i + 1) & (kRanuras - 1)) {
+      Ranura& r = ranuras_[i];
+      if (r.generacion != generacion_) {
+        r = {clave, gpu, generacion_};
+        ++usadas_;
+        return;
+      }
+      if (r.clave == clave) {
+        r.gpu = gpu;
+        return;
+      }
+    }
+  }
+
+ private:
+  static constexpr uint32_t kRanuras = 8192;  // a power of 2
+  struct Ranura {
+    uint64_t clave = 0;
+    D3D12_GPU_VIRTUAL_ADDRESS gpu = 0;
+    uint32_t generacion = 0;
+  };
+  static uint32_t Inicio(uint64_t clave) { return uint32_t((clave * 0x9E3779B97F4A7C15ull) >> 51); }  // 13 bits
+  std::vector<Ranura> ranuras_;
+  uint32_t generacion_ = 1;
+  uint32_t usadas_ = 0;
+};
+static_assert(8192 == (1u << 13), "Inicio da 13 bits");
+
+// 16-bit indices, byte-swapped or not, with their minimum and maximum. Eight at a time with SSE4.1 (the Jaguar
+// has it): one 16-byte load, the byte swap with pshufb, one 16-byte store into the upload buffer and pminuw/pmaxuw.
+// Not inlined: inlined into Dibujar, the compiler's own vectorization of the loop took 256-bit registers that had
+// to be saved and restored around it on every draw.
+[[gnu::noinline]] void IndicesDe16(const uint8_t* datos, uint32_t cuenta, uint16_t* salida, bool girar,
+                                   uint32_t& minimo, uint32_t& maximo) {
   uint32_t mn = 0xFFFF, mx = 0;
-  for (uint32_t i = 0; i < cuenta; ++i) {
+  uint32_t i = 0;
+#if defined(__SSE4_1__)
+  if (cuenta >= 8) {
+    const __m128i vuelta = _mm_setr_epi8(1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14);
+    __m128i vmn = _mm_set1_epi16(-1);
+    __m128i vmx = _mm_setzero_si128();
+    if (girar) {
+      for (; i + 8 <= cuenta; i += 8) {
+        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(datos + size_t(i) * 2));
+        v = _mm_shuffle_epi8(v, vuelta);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(salida + i), v);
+        vmn = _mm_min_epu16(vmn, v);
+        vmx = _mm_max_epu16(vmx, v);
+      }
+    } else {
+      for (; i + 8 <= cuenta; i += 8) {
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(datos + size_t(i) * 2));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(salida + i), v);
+        vmn = _mm_min_epu16(vmn, v);
+        vmx = _mm_max_epu16(vmx, v);
+      }
+    }
+    // phminposuw gives the minimum of the eight lanes; the maximum is the complement of the minimum of the
+    // complements.
+    mn = uint32_t(_mm_extract_epi16(_mm_minpos_epu16(vmn), 0));
+    mx = 0xFFFFu - uint32_t(_mm_extract_epi16(_mm_minpos_epu16(_mm_xor_si128(vmx, _mm_set1_epi16(-1))), 0));
+  }
+#endif
+  // The tail (fewer than eight with SSE4.1): vectorized by the compiler, it saved ten xmm registers on every call.
+#if defined(__clang__)
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+#endif
+  for (; i < cuenta; ++i) {
     uint16_t v;
     std::memcpy(&v, datos + size_t(i) * 2, 2);
     if (girar) {
@@ -835,7 +925,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
   void FinDeFotograma() override {
     ++fotograma_;
     InformeCopias();
-    copias_.clear();
+    copias_.Vaciar();
     LeerAjustes();
     ExpulsarTexturasSiHaceFalta();
     if (fotograma_ % 1800 == 0) {
@@ -1376,7 +1466,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
     const uint64_t envio = contexto_->EnvioActual();
     if (const uint32_t sincronizacion = g_sincronizaciones_anillo.load(std::memory_order_relaxed);
         sincronizacion != sincronizacion_copias_ || envio != envio_copias_) {
-      copias_.clear();
+      copias_.Vaciar();
       sincronizacion_copias_ = sincronizacion;
       envio_copias_ = envio;
     }
@@ -1387,8 +1477,8 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
           uint64_t(origen.fisica) | (uint64_t(origen.bytes) << 32) | (uint64_t(origen.orden) << 62);
       D3D12_GPU_VIRTUAL_ADDRESS gpu = 0;
       if (dedupe_) {
-        if (const auto it = copias_.find(clave_copia); it != copias_.end()) {
-          gpu = it->second;
+        if (const D3D12_GPU_VIRTUAL_ADDRESS copia = copias_.Buscar(clave_copia); copia != 0) {
+          gpu = copia;
           ++aciertos_dedupe_;
           bytes_dedupe_ += origen.bytes;
         }
@@ -1405,7 +1495,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
         }
         bytes_vertices_ += origen.bytes;
         if (dedupe_) {
-          copias_[clave_copia] = gpu;
+          copias_.Poner(clave_copia, gpu);
         }
       }
       vistas_vertices[b] = {gpu, origen.bytes, entrada->enlaces[b].zancada};
@@ -1433,20 +1523,30 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
       cuenta_indices = uint32_t(n);
       vista_indices = {gpu, UINT(n * (de_16 ? 2 : 4)), de_16 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT};
     }
-    // The float constants: the whole block, reused while their generation and their submission last.
-    if (constantes_vs_generacion_ != p.generacion_constantes_vs || constantes_vs_envio_ != envio) {
+    // The float constants, reused while their generation and their submission last. The whole block is reserved
+    // (the cbuffer is declared whole), but only the registers the shader reads are copied
+    // (EntradaShader::constantes_bytes; the whole block if it indexes an array), as in Vulkan. The copy of the
+    // whole 4 KB + 3.5 KB per draw was ~7 % of the ring thread on the Xbox One (memcpy to the upload heap).
+    // A later shader of the same generation that reads more registers copies again.
+    const uint32_t bytes_vs = std::min<uint32_t>(p.vs->constantes_bytes, kBytesVs);
+    if (constantes_vs_generacion_ != p.generacion_constantes_vs || constantes_vs_envio_ != envio ||
+        bytes_vs > constantes_vs_bytes_) {
       uint8_t* destino = contexto_->Subir(kBytesVs, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, constantes_vs_);
       if (!destino) return Rechazar(17, "no hay bufer de subida para las constantes");
-      std::memcpy(destino, r + kRegConstantesVs, kBytesVs);
+      std::memcpy(destino, r + kRegConstantesVs, bytes_vs);
       constantes_vs_generacion_ = p.generacion_constantes_vs;
       constantes_vs_envio_ = envio;
+      constantes_vs_bytes_ = bytes_vs;
     }
-    if (ps && (constantes_ps_generacion_ != p.generacion_constantes_ps || constantes_ps_envio_ != envio)) {
+    const uint32_t bytes_ps = ps ? std::min<uint32_t>(ps->constantes_bytes, kBytesPs) : 0;
+    if (ps && (constantes_ps_generacion_ != p.generacion_constantes_ps || constantes_ps_envio_ != envio ||
+               bytes_ps > constantes_ps_bytes_)) {
       uint8_t* destino = contexto_->Subir(kBytesPs, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT, constantes_ps_);
       if (!destino) return Rechazar(17, "no hay bufer de subida para las constantes");
-      std::memcpy(destino, r + kRegConstantesPs, kBytesPs);
+      std::memcpy(destino, r + kRegConstantesPs, bytes_ps);
       constantes_ps_generacion_ = p.generacion_constantes_ps;
       constantes_ps_envio_ = envio;
+      constantes_ps_bytes_ = bytes_ps;
     }
     if (compartidas_envio_ != envio || std::memcmp(compartidas, compartidas_previas_, sizeof(compartidas)) != 0) {
       uint8_t* destino =
@@ -1629,6 +1729,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
   void LeerAjustes() {
     sin_desenfoque_ = REXCVAR_GET(nfsmw_nativo_sin_desenfoque);
     pcf_barato_ = REXCVAR_GET(nfsmw_nativo_pcf_barato);
+    ++generacion_texturas_;  // PrepararTextura's cache depends on both
     mipmaps_ = REXCVAR_GET(nfsmw_nativo_mipmaps);
     anisotropico_ = std::clamp(REXCVAR_GET(nfsmw_nativo_anisotropico), 0, 16);
     sombras_sesgo_pendiente_ = REXCVAR_GET(nfsmw_nativo_sombras_sesgo_pendiente);
@@ -2267,6 +2368,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
       bytes_texturas_ -= std::min(bytes_texturas_, it->second.bytes);
       bytes_soltados += it->second.bytes;
       Soltar(it->second);
+      ++generacion_texturas_;
       texturas_.erase(it);
       ++soltadas;
     }
@@ -2311,6 +2413,17 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
         return;
       }
     }
+    // The same fetch constant sampled again in this frame gives the same texture, view and sampler: the
+    // texture's content is checked at most once per frame (t.fotograma), so the second time nothing is uploaded.
+    // Without this cache, describing the texture, looking it up and finding its sampler and view again took ~8 %
+    // of the ring thread on the Xbox One (most draws repeat the textures of earlier ones).
+    TexturaRapida& rapida = rapidas_[RanuraRapida(f)];
+    if (rapida.fotograma == fotograma_ && rapida.generacion == generacion_texturas_ &&
+        std::memcmp(rapida.f, f, sizeof(rapida.f)) == 0) {
+      Transicion(*rapida.t, kEstadoLectura);
+      salida = rapida.salida;
+      return;
+    }
     DescripcionTextura d;
     if (!DescribirTextura(f, mipmaps_, d)) {
       Avisar(30, "textura no soportada (1D, formato o fuera de memoria): se usa una vacia");
@@ -2331,6 +2444,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
         TexturaD3D12& t = texturas_[clave];
         if (!t.recurso) {
           if (!CrearRecurso(t, 2, kFormatoColor, d.ancho, d.alto, 1, 1)) {
+            ++generacion_texturas_;
             texturas_.erase(clave);
             Avisar(32, "no se pudo crear una textura");
             return;
@@ -2373,6 +2487,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
     if (!t.recurso) {
       const uint32_t niveles = dim == 1 ? 1 : d.niveles;
       if (!CrearRecurso(t, dim, FormatoDxgi(d.tf.clase), d.ancho_host, d.alto_host, std::max(d.fondo, 1u), niveles)) {
+        ++generacion_texturas_;
         texturas_.erase(clave);
         Avisar(32, "no se pudo crear una textura");
         return;
@@ -2429,6 +2544,19 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
     }
     Transicion(t, kEstadoLectura);
     salida.vista = VistaTextura(t, Swizzle(swizzle, d.tf.swizzle_host));
+    if (salida.vista.ptr) {
+      std::memcpy(rapida.f, f, sizeof(rapida.f));
+      rapida.fotograma = fotograma_;
+      rapida.generacion = generacion_texturas_;
+      rapida.t = &t;
+      rapida.salida = salida;
+    }
+  }
+
+  static uint32_t RanuraRapida(const uint32_t* f) {
+    uint64_t h = (uint64_t(f[0]) ^ (uint64_t(f[1]) << 32)) * 0x9E3779B97F4A7C15ull;
+    h ^= (uint64_t(f[2]) ^ (uint64_t(f[3]) << 32) ^ (uint64_t(f[4]) << 16) ^ f[5]) * 0xC2B2AE3D27D4EB4Full;
+    return uint32_t(h >> (64 - kBitsRapidas));
   }
 
   // RanuraSampler: filters, addressing, mip levels and border from the fetch constant. `puntual`: no filtering
@@ -2514,7 +2642,7 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
   std::vector<uint32_t> indices_;
   std::vector<uint32_t> convertidos_;
   // Vertex copies of this submission (nfsmw_nativo_dedupe_vertices): guest range -> upload address.
-  std::unordered_map<uint64_t, D3D12_GPU_VIRTUAL_ADDRESS> copias_;
+  TablaCopias copias_;
   uint32_t sincronizacion_copias_ = 0;
   uint64_t envio_copias_ = UINT64_MAX;
 
@@ -2528,9 +2656,11 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
   uint64_t constantes_vs_generacion_ = UINT64_MAX;
   uint64_t constantes_vs_envio_ = UINT64_MAX;
   D3D12_GPU_VIRTUAL_ADDRESS constantes_vs_ = 0;
+  uint32_t constantes_vs_bytes_ = 0;  // how much of that block was copied
   uint64_t constantes_ps_generacion_ = UINT64_MAX;
   uint64_t constantes_ps_envio_ = UINT64_MAX;
   D3D12_GPU_VIRTUAL_ADDRESS constantes_ps_ = 0;
+  uint32_t constantes_ps_bytes_ = 0;
   uint32_t compartidas_previas_[kPalabrasCompartidas] = {};
   uint64_t compartidas_envio_ = UINT64_MAX;
   D3D12_GPU_VIRTUAL_ADDRESS compartidas_gpu_ = 0;
@@ -2541,6 +2671,18 @@ class DibujosD3D12Impl final : public DibujosD3D12 {
   std::unordered_map<uint64_t, ProgramaD3D12> programas_;
   std::unordered_map<uint64_t, ComPtr<ID3D12PipelineState>> psos_;
   std::unordered_map<uint64_t, TexturaD3D12> texturas_;
+  // PrepararTextura's per-frame cache, by fetch constant (direct-mapped). generacion_texturas_ changes when a
+  // texture is released or the settings are read again: then every entry is stale.
+  struct TexturaRapida {
+    uint32_t f[6] = {};
+    uint64_t fotograma = UINT64_MAX;
+    uint64_t generacion = 0;
+    TexturaD3D12* t = nullptr;
+    TexturaDeRegistro salida;
+  };
+  static constexpr uint32_t kBitsRapidas = 7;
+  std::array<TexturaRapida, 1u << kBitsRapidas> rapidas_{};
+  uint64_t generacion_texturas_ = 1;
   std::unordered_map<uint64_t, uint32_t> muestreadores_;
   std::vector<uint8_t> datos_;
   std::vector<uint8_t> temporal_;

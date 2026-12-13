@@ -95,6 +95,9 @@ set(NFSMW_SOURCES
     # native code, identical and checked at run time against a literal copy of the original
     # (cvar nfsmw_efecto_pasada_nativo).
     src/nfsmw_efecto_pasada_nativo.cpp
+    # The material of each draw (sub_82451558: textures, render states and texture offset) in native code,
+    # identical and checked at run time against a literal copy of the original (cvar nfsmw_material_dibujo_nativo).
+    src/nfsmw_material_dibujo_nativo.cpp
     # The draw glue (sub_82452730 with the streams, the indices and the draw of each object) and the loop
     # over the list that calls it (sub_82454B50) in native code, identical, keeping the game's cache hints
     # (dcbt), and checked at run time against a literal copy of the original (cvar nfsmw_pegamento_nativo).

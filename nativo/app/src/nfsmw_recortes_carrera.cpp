@@ -278,7 +278,9 @@ extern "C" const uint32_t g_nfsmw_android_menus[16] = {0x8227FD70, 0x82284E88, 0
                                                        0x8227FF78, 0x82301B70, 0x82302A40, 0x822D8CE8,
                                                        0x822D7720, 0x822D8AB0, 0x822BCE60, 0x822824E0};
 
-REXCVAR_DEFINE_INT32(nfsmw_cubemap_caras_max, REX_PLATFORM_SWITCH != 0 ? 1 : -1, "NFSMW",
+// Xbox One (2026-12-12, reference race with the AI): 45.1 fps with every face, 48.6 and 52.2 with 1 + the mirror's.
+// The executor (Main XThread) pays each draw in the glue, FlushState and the effects, and the ring once more.
+REXCVAR_DEFINE_INT32(nfsmw_cubemap_caras_max, (REX_PLATFORM_SWITCH != 0 || REX_PLATFORM_UWP != 0) ? 1 : -1, "NFSMW",
                      "Caras del mapa de entorno del coche que se actualizan por fotograma en "
                      "carrera (-1 = las que decide el juego)")
     .range(-1, 6)
@@ -312,7 +314,7 @@ REXCVAR_DEFINE_BOOL(nfsmw_retrovisor_recorte, true, "NFSMW",
                     "juego le quita a el solo. Dibuja 415 objetos donde sus hermanas dibujan 6-95, y son el "
                     "19,6 % de los dibujos del fotograma");
 
-REXCVAR_DEFINE_INT32(nfsmw_cubemap_caras_siempre, REX_PLATFORM_SWITCH != 0 ? 4 : 0, "NFSMW",
+REXCVAR_DEFINE_INT32(nfsmw_cubemap_caras_siempre, (REX_PLATFORM_SWITCH != 0 || REX_PLATFORM_UWP != 0) ? 4 : 0, "NFSMW",
                      "Caras del mapa de entorno que se actualizan todos los fotogramas aunque haya "
                      "limite (bit i = cara i de la tabla del juego; no cuentan para "
                      "nfsmw_cubemap_caras_max)")

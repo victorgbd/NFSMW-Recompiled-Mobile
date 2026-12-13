@@ -3,6 +3,7 @@
 #include "nfsmw_prueba_entrada.h"
 
 #include <rex/cvar.h>
+#include <rex/filesystem.h>
 #include <rex/hook.h>
 #include <rex/input/input.h>
 #include <rex/input/input_driver.h>
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <mutex>
 #include <set>
 #include <string>
@@ -305,6 +307,7 @@ class MandoGuion final : public in::InputDriver {
   uint32_t Actualizar(uint32_t& paquete, int16_t& stick) {
     std::lock_guard<std::mutex> cerrojo(mutex_);
     const double t = std::chrono::duration<double>(Reloj::now() - inicio_).count();
+    BotonesEnVivo(t);
     uint32_t bits = g_bits_tras_soltar.load(std::memory_order_relaxed);
     stick = g_stick_lx.load(std::memory_order_relaxed);
     for (const Paso& p : pasos_) {
@@ -336,8 +339,53 @@ class MandoGuion final : public in::InputDriver {
     return bits;
   }
 
-  const std::vector<Paso> pasos_;
+  // Live buttons: tests on the console go through the Device Portal, and a script timed from the start did
+  // not reach the same menu twice (the loads take a different time each run). Uploading botones_vivo.txt to
+  // the folder of rex.log (LocalState in UWP, where the current directory is the read-only package) with the
+  // same format as nfsmw_prueba_botones, in seconds from the moment it is read, adds those steps; the file is
+  // deleted once read. Checked twice per second.
+  void BotonesEnVivo(double t) {
+    if (t < siguiente_vivo_) {
+      return;
+    }
+    siguiente_vivo_ = t + 0.5;
+    if (ruta_vivo_.empty()) {
+      const std::string registro = rex::cvar::GetFlagByName("log_file");
+      ruta_vivo_ = (registro.empty() ? rex::filesystem::GetExecutableFolder()
+                                     : std::filesystem::path(rex::to_path(registro)).parent_path()) /
+                   "botones_vivo.txt";
+    }
+    std::FILE* f = _wfopen(ruta_vivo_.c_str(), L"rb");
+    if (!f) {
+      return;
+    }
+    std::string texto;
+    char trozo[512];
+    size_t leidos = 0;
+    while ((leidos = std::fread(trozo, 1, sizeof(trozo), f)) > 0) {
+      texto.append(trozo, leidos);
+    }
+    std::fclose(f);
+    std::error_code error;
+    std::filesystem::remove(ruta_vivo_, error);
+    for (char& c : texto) {
+      if (c == '\r' || c == '\n') {
+        c = ' ';
+      }
+    }
+    std::vector<Paso> nuevos = Leer(texto);
+    for (Paso& p : nuevos) {
+      p.inicio += t;
+      p.fin += t;
+      pasos_.push_back(p);
+    }
+    REXLOG_INFO("[prueba] mando del guion: {} pasos en vivo a los {:.1f} s: \"{}\"", nuevos.size(), t, texto);
+  }
+
+  std::vector<Paso> pasos_;
   const Reloj::time_point inicio_;
+  double siguiente_vivo_ = 0.0;
+  std::filesystem::path ruta_vivo_;
   std::mutex mutex_;
   uint32_t actuales_ = 0;
   int16_t stick_ = 0;

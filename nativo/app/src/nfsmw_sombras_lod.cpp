@@ -506,6 +506,23 @@ void EmitirInforme(const uint8_t* base, double segundos) {
   AnotarVista(kVistaSombras1, f);
   AnotarVista(kVistaSombras2, f);
   AnotarVista(kVistaEscena, f);
+  {
+    // eView::Render draws of every view per frame, to see where the frame's draws go (the executor pays
+    // each one in the glue, FlushState and the effects, and the ring once more).
+    std::string linea;
+    double total = 0;
+    for (uint32_t v = 0; v < kVistas; ++v) {
+      uint32_t d = 0;
+      for (uint32_t e = 0; e < kEmisores; ++e) {
+        d += g_celda[v][e].dibujos.load(std::memory_order_relaxed);
+      }
+      if (d != 0) {
+        linea += fmt::format(" {}:{:.0f}", v, double(d) / f);
+        total += double(d) / f;
+      }
+    }
+    REXLOG_INFO("[sombras lod] C7 dibujos de eView::Render por vista y fotograma (total {:.0f}):{}", total, linea);
+  }
 
   // The ten solids with the most triangles in the shadow views.
   uint32_t orden[kSolidos];
