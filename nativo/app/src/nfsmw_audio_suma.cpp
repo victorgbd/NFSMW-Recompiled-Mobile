@@ -24,6 +24,7 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/ppc/fma.h>  // fused_mul_add: std::fma without FMA3 is the CRT emulation
 #include <rex/logging.h>
 #include "nfsmw_informe_diferido.h"  // deferred reports
 
@@ -85,7 +86,7 @@ void Nativo(uint8_t* base, int32_t n, uint32_t origen, uint32_t destino, double 
       std::memcpy(&d, pd + size_t(i) * 4, 4);
       const float fo = std::bit_cast<float>(__builtin_bswap32(o));
       const float fd = std::bit_cast<float>(__builtin_bswap32(d));
-      const uint32_t r = __builtin_bswap32(std::bit_cast<uint32_t>(float(std::fma(double(fo), g, double(fd)))));
+      const uint32_t r = __builtin_bswap32(std::bit_cast<uint32_t>(float(rex::ppc::fused_mul_add(double(fo), g, double(fd)))));
       std::memcpy(pd + size_t(i) * 4, &r, 4);
     }
     return;
@@ -94,7 +95,7 @@ void Nativo(uint8_t* base, int32_t n, uint32_t origen, uint32_t destino, double 
     const float fo = LeerFloat(base, origen + uint32_t(i) * 4);
     const uint32_t dir_d = destino + uint32_t(i) * 4;
     const float fd = LeerFloat(base, dir_d);
-    EscribirFloat(base, dir_d, float(std::fma(double(fo), g, double(fd))));
+    EscribirFloat(base, dir_d, float(rex::ppc::fused_mul_add(double(fo), g, double(fd))));
   }
 }
 

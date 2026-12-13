@@ -28,6 +28,7 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/ppc/fma.h>  // fused_mul_add: std::fma without FMA3 is the CRT emulation
 #include <rex/logging.h>
 #include "nfsmw_informe_diferido.h"  // deferred reports
 
@@ -54,7 +55,7 @@ constexpr uint32_t kDirConstante = 0x820AFD18;  // lis r11,-32245; lfs f0,-744(r
 inline float Interpolar(float s0, float s1, uint32_t frac, float k) {
   const double resta = double(float(double(s1) - double(s0)));
   const double t = double(float(double(float(double(int64_t(frac)))) * double(k)));
-  return float(double(float(std::fma(resta, t, double(s0)))));
+  return float(double(float(rex::ppc::fused_mul_add(resta, t, double(s0)))));
 }
 
 struct Estado {

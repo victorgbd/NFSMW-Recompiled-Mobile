@@ -74,6 +74,7 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/ppc/fma.h>  // fused_mul_add: std::fma without FMA3 is the CRT emulation
 #include <rex/logging.h>
 #include "nfsmw_informe_diferido.h"  // deferred reports
 #include <rex/platform.h>
@@ -457,8 +458,8 @@ inline void Normalizar(Memoria<A>& m, PPCContext& ctx, uint32_t d, uint32_t s) {
   const double f13 = double(t.f32);
   t.u32 = wz;
   double f12 = double(t.f32);
-  const double f11 = double(float(std::fma(f13, f13, f0)));
-  const double f10 = double(float(std::fma(f12, f12, f11)));
+  const double f11 = double(float(rex::ppc::fused_mul_add(f13, f13, f0)));
+  const double f10 = double(float(rex::ppc::fused_mul_add(f12, f12, f11)));
   t.u32 = wcero;
   f12 = double(t.f32);
   f0 = double(float(sqrt(f10)));

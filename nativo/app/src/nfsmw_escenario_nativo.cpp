@@ -70,6 +70,7 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/ppc/fma.h>  // fused_mul_add: std::fma without FMA3 is the CRT emulation
 #include <rex/logging.h>
 #include "nfsmw_informe_diferido.h"
 #include <rex/platform.h>
@@ -390,8 +391,8 @@ Salida Nativa(PPCContext& ctx, uint8_t* base) {
   double ez = double(float(Lfs(w_z) - Lfs(w_cz)));            // fsubs f13,f13,f9
   double ex = double(float(Lfs(w_x) - Lfs(w_cx)));            // fsubs f12,f12,f7
   const double t6 = double(float(Lfs(w_dy) * ey));            // fmuls f6,f8,f0
-  const double t3 = double(float(std::fma(Lfs(w_dz), ez, t6)));  // fmadds f3,f5,f13,f6
-  const double t2 = double(float(std::fma(Lfs(w_dx), ex, t3)));  // fmadds f2,f4,f12,f3
+  const double t3 = double(float(rex::ppc::fused_mul_add(Lfs(w_dz), ez, t6)));  // fmadds f3,f5,f13,f6
+  const double t2 = double(float(rex::ppc::fused_mul_add(Lfs(w_dx), ex, t3)));  // fmadds f2,f4,f12,f3
   uint64_t r3;
   uint32_t w_distancia = 0;
   if (t2 < menos.f64) {                                       // fcmpu cr6,f2,f11; bge
@@ -399,8 +400,8 @@ Salida Nativa(PPCContext& ctx, uint8_t* base) {
   } else {
     ez = double(float(ez * ez));                              // fmuls f13,f13,f13
     const double h = Lfs(w_h);                                // lfs f11,192(r3)
-    ex = double(float(std::fma(ex, ex, ez)));                 // fmadds f12,f12,f12,f13
-    const double d2 = double(float(std::fma(ey, ey, ex)));    // fmadds f10,f0,f0,f12
+    ex = double(float(rex::ppc::fused_mul_add(ex, ex, ez)));                 // fmadds f12,f12,f12,f13
+    const double d2 = double(float(rex::ppc::fused_mul_add(ey, ey, ex)));    // fmadds f10,f0,f0,f12
     double tam = h;                                           // fmr f12,f11
     const double distancia = double(float(std::sqrt(d2)));   // fsqrts f0,f10
     w_distancia = Stfs(distancia);

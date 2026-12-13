@@ -31,6 +31,7 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/ppc/fma.h>  // fused_mul_add: std::fma without FMA3 is the CRT emulation
 #include <rex/logging.h>
 #include "nfsmw_informe_diferido.h"  // deferred reports
 
@@ -79,7 +80,7 @@ inline void Salida(uint8_t* base, const Argumentos& a, int32_t j, float z, float
     EscribirFloat(base, dir, float(double(float(double(z) * double(g)))));
   } else {
     const float anterior = LeerFloat(base, dir);
-    EscribirFloat(base, dir, float(double(float(std::fma(double(z), double(g), double(anterior))))));
+    EscribirFloat(base, dir, float(double(float(rex::ppc::fused_mul_add(double(z), double(g), double(anterior))))));
   }
 }
 
@@ -101,13 +102,13 @@ bool Nativo(uint8_t* base, const Argumentos& a) {
     for (int32_t j = 0; j < a.n; ++j) {
       const float x = LeerFloat(base, a.entrada + uint32_t(j) * 4);
       const float p1 = LeerFloat(base, DirToma(buf0, a.toma5, j));
-      const float t = float(-std::fma(double(p1), double(ca), -double(x)));
+      const float t = float(-rex::ppc::fused_mul_add(double(p1), double(ca), -double(x)));
       const float p2 = LeerFloat(base, DirToma(buf0, a.toma6, j));
-      const float y = float(-std::fma(double(p2), double(cb), -double(t)));
+      const float y = float(-rex::ppc::fused_mul_add(double(p2), double(cb), -double(t)));
       EscribirFloat(base, DirToma(buf0, pos0, j), y);
       const float q = LeerFloat(base, DirToma(buf0, a.toma7, j));
       const float p = LeerFloat(base, DirToma(buf0, a.toma6, j));
-      const float z = float(std::fma(double(q), double(cc), double(p)));
+      const float z = float(rex::ppc::fused_mul_add(double(q), double(cc), double(p)));
       Salida(base, a, j, z, g);
     }
     return true;
@@ -121,15 +122,15 @@ bool Nativo(uint8_t* base, const Argumentos& a) {
     const uint32_t pos = Leer32(base, a.obj + 24);
     const float cb = LeerFloat(base, a.obj + 8);
     const float p1 = LeerFloat(base, DirToma(buf, a.toma5, j));
-    const float t = float(-std::fma(double(p1), double(ca), -double(x)));
+    const float t = float(-rex::ppc::fused_mul_add(double(p1), double(ca), -double(x)));
     const float p2 = LeerFloat(base, DirToma(buf, a.toma6, j));
-    const float y = float(-std::fma(double(p2), double(cb), -double(t)));
+    const float y = float(-rex::ppc::fused_mul_add(double(p2), double(cb), -double(t)));
     EscribirFloat(base, DirToma(buf, pos, j), y);
     const uint32_t buf2 = Leer32(base, a.obj + 16);
     const float cc = LeerFloat(base, a.obj + 12);
     const float q = LeerFloat(base, DirToma(buf2, a.toma7, j));
     const float p = LeerFloat(base, DirToma(buf2, a.toma6, j));
-    const float z = float(std::fma(double(q), double(cc), double(p)));
+    const float z = float(rex::ppc::fused_mul_add(double(q), double(cc), double(p)));
     Salida(base, a, j, z, g);
   }
   return false;
