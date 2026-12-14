@@ -358,6 +358,9 @@ const std::vector<AjusteLanzador>& Ajustes() {
         {"personalizado", Id::kOpPersonalizado}}},
       {"nfsmw_nativo_sombras_escala", Id::kAjSombras, Id::kAjSombrasAyuda,
        {{"64", Id::kOpRapida}, {"100", "100 % (Xbox 360)"}, {"150", "150 %"}, {"200", "200 %"}}},
+      // One Xbox One race (AI driving, 2026-12-13): 49.1 / 50.9 fps every frame, 54.9 / 54.9 every 2 frames.
+      {"nfsmw_sombras_cada", Id::kAjSombrasRefresco, Id::kAjSombrasRefrescoAyuda,
+       {{"1", Id::kOpCadaFotograma}, {"2", Id::kOpCadaDosFotogramas}}},
       {"nfsmw_nativo_anisotropico", Id::kAjAnisotropico, Id::kAjAnisotropicoAyuda,
        {{"0", Id::kOpDesactivado}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}},
        true},
